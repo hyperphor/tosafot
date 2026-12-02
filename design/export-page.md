@@ -1,0 +1,107 @@
+I want some way to share an annotated page. 
+
+Typically this is a local html page without deoendencies which makes things simpler.
+
+So, there should be a command that writes out the page with annotations, in a new local html file, which does not require Tosafot extension or database.
+
+The annotations should be draggable and dismissable but otherwise not functional.
+
+There should be a heading annotation that plugs Tosafot (and I guess names the author, it wont always be me)
+
+# Future
+
+If the reader DOES have the extension, allow further annotation with authorship distinguished.
+
+
+# Plan
+
+## What the exported file is
+
+One self-contained `.html` file:
+
+- **The page**: a snapshot of the rendered DOM (`document.documentElement`), not the original source, so script-built pages come out as the reader saw them.
+  - Remove `<tosafot-host>`, every `<script>`, and any `<meta http-equiv="Content-Security-Policy">`. Without scripts the page can't re-render over the notes, and nothing blocks our inline script.
+  - Add `<base href="{original URL}">` (unless the page already has one) so relative images and CSS still resolve. For a `file://` page this only works on the author's machine. Inlining same-origin stylesheets fixes the usual local case; images can stay linked in v1.
+- **The notes**: a `<script type="application/json" id="tosafot-export">` block. JSON is escaped so `</` can't end the script early.
+- **A viewer**: one inline `<script>` (a compiled ClojureScript bundle) that reads that JSON, re-anchors the notes, and draws them in a shadow root using the extension's own styles.
+
+### Export data
+
+```clojure
+{:export/version 1
+ :export/tool    {:name "Tosafot" :version "0.9.x" :url ui/home-url}
+ :export/author  "Name"            ; from settings, may be blank
+ :export/created inst
+ :export/source  {:url .. :title ..}
+ :export/notes   [{:id .. :target {:quote .. :pos ..}   ; as stored
+                   :offset {:dx :dy}                  ; dragged position, if any
+                   :hidden? bool :compact? bool
+                   :thread [{:who "Name"|"Note"|"claude-…" :kind :ask|:comment|nil
+                             :created inst :html "<sanitized>"}]}]}
+```
+
+Markdown is rendered and DOMPurify-sanitized **at export time**, so the viewer never loads `marked` or DOMPurify. The raw `:msg/text` and `:msg/author` are stored as well, so a later version can import the notes (see Future).
+
+Which notes go in: every note on the page with a non-empty thread, whether saved, open, or closed. Orphans (text not found on the page) are listed in the header card.
+
+## The viewer (exported page, no extension)
+
+New namespace `tosafot.viewer` and a new shadow-cljs build `:viewer` → `ext/js/viewer/viewer.js`.
+
+- **Anchoring**: the same text index and `anchor/locate` the content script uses, with the stored `:pos` tried first. The page is a static snapshot, so it should almost always match exactly.
+- **Highlights**: CSS Custom Highlight API, same colors as now.
+- **Notes**: read-only sidenotes placed with the same `sidenote-position` and drag offset logic. Each has a header (logo + Tosafot link), the quote, and the thread. There's no composer, share menu, or delete.
+  - Draggable by the header. Positions are not saved.
+  - × dismisses a note; clicking its highlight brings it back.
+  - Notes hidden in the source open closed (highlight only). Notes that end in a comment open compact, as they do on load in the extension.
+- **Header card**: a fixed, dismissable card in the top corner reading "Annotated by **{author}** with **Tosafot** · {date}", with a link to the original URL and the Tosafot home page. When there's no author: "Annotated with Tosafot". It also holds the orphan list and a "show/hide all notes" toggle.
+- Human turns show the author's name instead of "You". Comments still show "Note".
+
+## The command (extension side)
+
+- **Trigger**:
+  - A new manifest command `export-page` ("Export page with notes", suggested key Alt+Shift+E). `background.cljs` forwards it to the tab, the same way `ask-selection` works.
+  - An "Export page with notes" item in each note's share menu.
+  - Optionally, a right-click item on the toolbar button via `chrome.contextMenus`. That needs a new permission, so leave it for later.
+- **Content script** `export-page!`:
+  1. Collect the notes from `state` and build the export data with a pure function, `tosafot.export/build`.
+  2. Clone `document.documentElement`, then apply the cleanup and `<base>` steps.
+  3. Get the viewer source with `fetch(chrome.runtime.getURL("js/viewer/viewer.js"))`. This needs a `web_accessible_resources` entry; scoping it to `use_dynamic_url` keeps pages from detecting the extension through it.
+  4. Put the JSON and viewer scripts at the end of `<body>`, serialize the document, and download it as a Blob through an `<a download>` link. The filename is `{slugified title}-tosafot.html`. No `downloads` permission is needed.
+- **Settings**: add `:author-name` to `config/defaults` and an "Your name (shown on exported pages)" field to the options page.
+
+## Refactors this needs
+
+- Move the text index (`text-index`, `boundary->offset`, `offsets->range`, `last-index`) out of `ext/content.cljs` into a shared `tosafot.page` namespace that the content script and the viewer both use.
+- Split `ui.cljs` so the viewer doesn't pull in `marked` and DOMPurify:
+  - `tosafot.ui.base`: `styles`, `logo`, `home-link`, `at`, `draggable!`, `short-quote`, `sidenote-position`, the turn markup.
+  - `tosafot.ui`: the interactive pieces, which requires base.
+- `tosafot.export` (cljc, pure): `build` (annotations + author + source → export data), `who` labels, `escape-json-for-script`, `filename`. Unit-tested.
+
+## Steps
+
+1. Refactor the text index into `tosafot.page`. Plain move, existing e2e stays green.
+2. Split out `ui.base`.
+3. Write `tosafot.export` and its tests in `test/tosafot/export_test.cljc`.
+4. Write `tosafot.viewer` and the `:viewer` build, and add the build to `bb build`. Test it by hand on an HTML file that has embedded data written by hand.
+5. Extension side: the `export-page!` content-script function, the manifest command, the `web_accessible_resources` entry, the share-menu item, and the author-name setting.
+6. e2e: in `dev/e2e.mjs`, export the fixture page with two notes (one dragged, one comment). Open the downloaded file in a **separate browser with no extension** and check that:
+   - the notes and highlights are there and the author appears in the header;
+   - dragging moves a note and × hides it;
+   - the page makes no requests to `chrome-extension://`.
+7. Docs: README section, store listing blurb, version 0.10.0.
+
+## Open questions
+
+- **Opening the export with the extension installed**: the content script will also run on the file (if file access is allowed). For v1, the content script should notice `#tosafot-export` and stay out of the way, letting the viewer own the page. That hook is also where Future import would go.
+YES
+- **Should the author be asked at export time when the name is blank?** Leaning no: the export just says "Annotated with Tosafot".
+YES
+- **Pages with heavy remote assets or auth-gated CSS** will look worse offline. Is it worth inlining images as data URLs (a bigger file, but truly self-contained)? Could be an option later.
+YES
+- Should exported LLM answers be labeled with the model name, as they are in the extension now, or just "AI"?
+Just AI is fine
+
+## Future (from above): further annotation by readers with the extension
+
+The embedded `:export/notes` keep raw text and authors, so the extension can import them as notes on the file's URL. Each imported note is tagged `{:type :human :name "Author"}`, and the reader's own turns are tagged with their name. This needs `:msg/author` to carry a name, which is a schema addition and a good thing to have anyway. Re-exporting then merges the notes and keeps both authors visible.
