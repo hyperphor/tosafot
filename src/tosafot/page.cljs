@@ -1,7 +1,8 @@
 (ns tosafot.page
   "Page text index: one string over body's text nodes, mapped back to nodes. Shared by the
   content script and the exported-page viewer."
-  (:require [tosafot.anchor :as anchor]))
+  (:require [tosafot.anchor :as anchor]
+            [tosafot.ui.base :as base]))
 
 (def ^:private skip-selector "script,style,noscript,template,textarea")
 
@@ -60,3 +61,82 @@
         s (loop [s s0] (if (and (< s e0) (whitespace? (get text s))) (recur (inc s)) s))
         e (loop [e e0] (if (and (> e s) (whitespace? (get text (dec e)))) (recur (dec e)) e))]
     (when (< s e) (anchor/selector text s e))))
+
+;;; Highlights (CSS Custom Highlight API; leaves page DOM untouched).
+;;; "tosafot" marks open notes; "tosafot-saved" marks closed ones.
+
+(def ^:private hl-styles
+  {"tosafot"       "background-color: rgba(250, 200, 40, .38);"
+   "tosafot-saved" "background-color: rgba(250, 200, 40, .16); text-decoration: underline dotted rgba(200, 150, 0, .9);"})
+
+(defn- highlight ^js [hl-name]
+  (when (exists? js/CSS.highlights)
+    (or (.get js/CSS.highlights hl-name)
+        (let [hl (js/Highlight.)
+              style (js/document.createElement "style")]
+          (.set js/CSS.highlights hl-name hl)
+          (set! (.-textContent style) (str "::highlight(" hl-name ") { " (hl-styles hl-name) " }"))
+          (.append (or js/document.head js/document.documentElement) style)
+          hl))))
+
+(defn highlight! [range & [saved?]]
+  (when range
+    (some-> (highlight (if saved? "tosafot" "tosafot-saved")) (.delete range))
+    (some-> (highlight (if saved? "tosafot-saved" "tosafot")) (.add range))))
+
+(defn unhighlight! [range]
+  (when range
+    (doseq [n (keys hl-styles)] (some-> (highlight n) (.delete range)))))
+
+;;; Geometry
+
+(def ^:private block-selector
+  "p,li,dd,dt,td,th,blockquote,pre,h1,h2,h3,h4,h5,h6,figcaption,section,article,main")
+
+(defn nearest-block [^js range]
+  (let [n (.-commonAncestorContainer range)
+        el (if (= 1 (.-nodeType n)) n (.-parentElement n))]
+    (or (.closest el block-selector) el)))
+
+(defn range-origin
+  "Document coords of the top left of `range`."
+  [^js range]
+  (let [r (.getBoundingClientRect range)]
+    {:x (+ (.-left r) js/window.scrollX) :y (+ (.-top r) js/window.scrollY)}))
+
+(defn caret-at [x y]
+  (if (.-caretPositionFromPoint js/document)
+    (when-let [p (.caretPositionFromPoint js/document x y)] [(.-offsetNode p) (.-offset p)])
+    (when-let [r (.caretRangeFromPoint js/document x y)] [(.-startContainer r) (.-startOffset r)])))
+
+;;; Placing notes
+
+(defn- unstack
+  "Move `pos` down past note elements `els` already at that spot."
+  [{:keys [x y] :as pos} els]
+  (let [taken (set (for [^js el els]
+                     [(js/parseFloat (.. el -style -left)) (js/parseFloat (.. el -style -top))]))]
+    (assoc pos :y (first (remove #(taken [(js/Math.round x) (js/Math.round %)])
+                                 (iterate #(+ % 36) y))))))
+
+(defn- default-position [range]
+  (if range
+    (base/sidenote-position {:sel-rect   (.getBoundingClientRect range)
+                             :block-rect (.getBoundingClientRect (nearest-block range))
+                             :doc-width  (.. js/document -documentElement -clientWidth)
+                             :view-width js/window.innerWidth
+                             :scroll-x   js/window.scrollX
+                             :scroll-y   js/window.scrollY})
+    ;; Orphans open near the top right of the viewport.
+    {:x (+ js/window.scrollX (max 8 (- js/window.innerWidth 380)))
+     :y (+ js/window.scrollY 60)}))
+
+(defn note-position
+  "Where to open a note on `range` (nil for an orphan): at its dragged `offset` {:dx :dy} from
+  the text if it has one, else in the margin, below any of the open note elements `els` there."
+  [range offset els]
+  (if-let [{:keys [dx dy]} (and range offset)]
+    (let [o (range-origin range)
+          max-x (- (.. js/document -documentElement -scrollWidth) 368)]
+      {:x (max 0 (min (+ (:x o) dx) max-x)) :y (max 0 (+ (:y o) dy))})
+    (unstack (default-position range) els)))
