@@ -5,7 +5,9 @@
             [tosafot.anchor :as anchor]
             [tosafot.config :as config]
             [tosafot.core :as core]
+            [tosafot.export :as export]
             [tosafot.page :as page]
+            [tosafot.snapshot :as page-file]
             [tosafot.ui :as ui]
             [tosafot.ui.base :as base]))
 
@@ -191,6 +193,22 @@
                   (some-> el (ui/note-message! (.-message e) :error? true
                                                :action ["Open settings" open-options!])))))))
 
+(defn- export-page!
+  "Download this page, its notes, and the viewer that shows them as one HTML file."
+  []
+  (-> (send! {:type "viewer-source"})
+      (.then (fn [viewer-js]
+               (let [data (export/build (map :annotation (vals (:notes @state)))
+                                        {:author  (:author-name @state)
+                                         :source  {:url js/location.href :title js/document.title}
+                                         :tool    {:name "Tosafot" :url base/home-url
+                                                   :version (.-version (js/chrome.runtime.getManifest))}
+                                         :created (js/Date.)
+                                         :render  ui/render-markdown})]
+                 (page-file/download! (export/filename js/document.title)
+                                     (page-file/page-html data viewer-js)))))
+      (.catch #(js/console.error "Tosafot: exporting the page failed" %))))
+
 (defn- comment! [id text]
   (add-turn! id (core/message {:type :human} text :kind :comment))
   (persist! id))
@@ -324,6 +342,7 @@
                                    :on-edit open-options!
                                    :on-export (when (pkg-ready?) #(export! id))
                                    :export-label (:pkg-label @state)
+                                   :on-export-page export-page!
                                    :on-copy #(js/navigator.clipboard.writeText
                                               (core/thread->markdown (:annotation (note id))))
                                    :on-share #(js/window.open
@@ -478,11 +497,12 @@
 
 (defn- load-prefs! []
   (-> (config/load-settings)
-      (.then #(swap! state merge (select-keys % [:show-bubble? :open-notes? :actions :pkg-folder :pkg-tag :pkg-label])))
+      (.then #(swap! state merge (select-keys % [:show-bubble? :open-notes? :actions :pkg-folder :pkg-tag :pkg-label :author-name])))
       (.catch (fn [_] nil))))
 
 (defn init []
-  (when-not (.-__tosafot js/window)
+  ;; An exported page shows its notes with its own viewer; stay out of its way.
+  (when-not (or (.-__tosafot js/window) (js/document.getElementById "tosafot-export"))
     (set! (.-__tosafot js/window) true)
     ;; Prefs first: notes opened on load are built with the configured actions.
     (.then (load-prefs!) load-saved!)

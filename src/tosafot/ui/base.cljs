@@ -97,7 +97,7 @@ a.home:hover .title { text-decoration: underline; }
 .menu button.item:hover { background: #f0ecff; }
 .icon { flex: none; display: block; }
 .icon.copy { fill: none; stroke: #777; stroke-width: 2; }
-.icon.notebook { fill: none; stroke: #6a5acd; stroke-width: 2; }
+.icon.notebook, .icon.page { fill: none; stroke: #6a5acd; stroke-width: 2; }
 .note-msg { padding: 5px 10px; font-size: 12px; color: #2a7; border-bottom: 1px solid #eee; }
 .note-msg.error { color: #c0392b; }
 .note-msg button { margin-left: 6px; font-size: 11px; padding: 1px 6px; }

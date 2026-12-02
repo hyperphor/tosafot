@@ -23,7 +23,8 @@
      :show-bubble?  true
      :open-notes?   true
      :pkg-tag       "tosafot"
-     :pkg-label     "Export to notebook"}))
+     :pkg-label     "Export to notebook"
+     :author-name   ""}))
 
 (defn load-settings
   "Promise of the settings map, merged over defaults; :actions includes any new built-ins."

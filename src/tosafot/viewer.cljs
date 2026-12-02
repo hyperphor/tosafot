@@ -14,7 +14,8 @@
 .card { position: fixed; top: 16px; right: 16px; width: 290px; padding: 8px 10px 9px; font-size: 12px; }
 .card-head { display: flex; align-items: flex-start; gap: 7px; }
 .card-head .by { flex: 1; line-height: 1.35; }
-.card-head .by a { color: #6a5acd; font-weight: 600; text-decoration: none; }
+.card-head .by a { color: #4b3cad; background: #ece7ff; padding: 0 4px; border-radius: 4px;
+                   font-weight: 600; text-decoration: none; }
 .card-head .by a:hover { text-decoration: underline; }
 .card-head button.close { padding: 0 4px; border: none; background: none; font-size: 14px; color: #777; }
 .card .meta { color: #888; margin: 4px 0 0 23px; }
@@ -26,6 +27,7 @@
 .card .orphan-list li:not(.label):hover { background: #f3f0ff; }
 .card .orphan-list .quote { margin: 0; }
 @media (prefers-color-scheme: dark) {
+  .card-head .by a { color: #e4deff; background: #4a3f86; }
   .card .orphan-list { border-color: #3a3a3e; }
   .card .orphan-list li:not(.label):hover { background: #34343a; }
 }

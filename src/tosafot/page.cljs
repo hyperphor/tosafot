@@ -75,6 +75,8 @@
         (let [hl (js/Highlight.)
               style (js/document.createElement "style")]
           (.set js/CSS.highlights hl-name hl)
+          ;; Marked so a page export leaves it out.
+          (.setAttribute style "data-tosafot" "")
           (set! (.-textContent style) (str "::highlight(" hl-name ") { " (hl-styles hl-name) " }"))
           (.append (or js/document.head js/document.documentElement) style)
           hl))))

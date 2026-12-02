@@ -60,13 +60,12 @@ New namespace `tosafot.viewer` and a new shadow-cljs build `:viewer` → `ext/js
 ## The command (extension side)
 
 - **Trigger**:
-  - A new manifest command `export-page` ("Export page with notes", suggested key Alt+Shift+E). `background.cljs` forwards it to the tab, the same way `ask-selection` works.
   - An "Export page with notes" item in each note's share menu.
   - Optionally, a right-click item on the toolbar button via `chrome.contextMenus`. That needs a new permission, so leave it for later.
 - **Content script** `export-page!`:
   1. Collect the notes from `state` and build the export data with a pure function, `tosafot.export/build`.
   2. Clone `document.documentElement`, then apply the cleanup and `<base>` steps.
-  3. Get the viewer source with `fetch(chrome.runtime.getURL("js/viewer/viewer.js"))`. This needs a `web_accessible_resources` entry; scoping it to `use_dynamic_url` keeps pages from detecting the extension through it.
+  3. Get the viewer source from the service worker (a `viewer-source` message). The service worker reads its own file, so no `web_accessible_resources` entry is needed, and pages can't probe for the extension through one.
   4. Put the JSON and viewer scripts at the end of `<body>`, serialize the document, and download it as a Blob through an `<a download>` link. The filename is `{slugified title}-tosafot.html`. No `downloads` permission is needed.
 - **Settings**: add `:author-name` to `config/defaults` and an "Your name (shown on exported pages)" field to the options page.
 
@@ -84,7 +83,7 @@ New namespace `tosafot.viewer` and a new shadow-cljs build `:viewer` → `ext/js
 2. Split out `ui.base`.
 3. Write `tosafot.export` and its tests in `test/tosafot/export_test.cljc`.
 4. Write `tosafot.viewer` and the `:viewer` build, and add the build to `bb build`. Test it by hand on an HTML file that has embedded data written by hand.
-5. Extension side: the `export-page!` content-script function, the manifest command, the `web_accessible_resources` entry, the share-menu item, and the author-name setting.
+5. Extension side: the `export-page!` content-script function, the `viewer-source` message in the service worker, the share-menu item, and the author-name setting.
 6. e2e: in `dev/e2e.mjs`, export the fixture page with two notes (one dragged, one comment). Open the downloaded file in a **separate browser with no extension** and check that:
    - the notes and highlights are there and the author appears in the header;
    - dragging moves a note and × hides it;
@@ -93,7 +92,8 @@ New namespace `tosafot.viewer` and a new shadow-cljs build `:viewer` → `ext/js
 
 ## Open questions
 
-- **Opening the export with the extension installed**: the content script will also run on the file (if file access is allowed). For v1, the content script should notice `#tosafot-export` and stay out of the way, letting the viewer own the page. That hook is also where Future import would go.
+- **Opening the export with the extension installed**: the content script will also run on the file (if file access is allowed). Done in v1: the content script notices `#tosafot-export` and stays out of the way, letting the viewer own the page. That hook is also where Future import would go.
+- **Stylesheets aren't inlined yet.** `<style>` elements filled through the CSSOM (CSS-in-JS) get their rules written out. Linked stylesheets resolve through `<base>`, which fails for a `file://` page opened on another machine. Inlining them means rewriting each sheet's relative `url()`s, and Chrome won't let a `file://` page read its own sheets' rules anyway.
 YES
 - **Should the author be asked at export time when the name is blank?** Leaning no: the export just says "Annotated with Tosafot".
 YES
