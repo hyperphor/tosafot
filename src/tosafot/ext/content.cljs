@@ -6,7 +6,8 @@
             [tosafot.config :as config]
             [tosafot.core :as core]
             [tosafot.page :as page]
-            [tosafot.ui :as ui]))
+            [tosafot.ui :as ui]
+            [tosafot.ui.base :as base]))
 
 ;; :host/:root are the shadow host and root; :bubble is the transient selection toolbar.
 ;; :notes maps id -> {:annotation :range (nil for orphans) :el (when open) :port :streaming}.
@@ -99,7 +100,7 @@
             style (js/document.createElement "style")]
         (set! (.. host -style -cssText)
               "all: initial; position: absolute; top: 0; left: 0; width: 0; height: 0; z-index: 2147483647;")
-        (set! (.-textContent style) ui/styles)
+        (set! (.-textContent style) base/styles)
         (.append root style)
         (.append js/document.documentElement host)
         (swap! state assoc :host host :root root)
@@ -330,7 +331,7 @@
 
 (defn- base-position [range]
   (if range
-    (ui/sidenote-position {:sel-rect   (.getBoundingClientRect range)
+    (base/sidenote-position {:sel-rect   (.getBoundingClientRect range)
                            :block-rect (.getBoundingClientRect (nearest-block range))
                            :doc-width  (.. js/document -documentElement -clientWidth)
                            :view-width js/window.innerWidth
@@ -444,7 +445,7 @@
         (do (open-note! id)
             ;; Notes ending in a comment open compact on load.
             (when (= :comment (:msg/kind (last (get-in (note id) [:annotation :annotation/thread]))))
-              (ui/set-compact! (:el (note id)) true)))
+              (base/set-compact! (:el (note id)) true)))
         (highlight! range (not (:el (note id))))))
     (render-orphans!)
     (count (filter #(and (nil? (:range %)) (get-in % [:annotation :annotation/saved?]))
@@ -487,7 +488,7 @@
                               :on-action #(open-empty-note! snap :ask %)
                               :on-edit #(do (close-toolbar!) (open-options!))))]
     (.append (root) el)
-    (ui/clamp-x! el)
+    (base/clamp-x! el)
     (swap! state assoc :bubble el)))
 
 ;;; Events
