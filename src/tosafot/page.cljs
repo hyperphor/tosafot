@@ -63,11 +63,14 @@
     (when (< s e) (anchor/selector text s e))))
 
 ;;; Highlights (CSS Custom Highlight API; leaves page DOM untouched).
-;;; "tosafot" marks open notes; "tosafot-saved" marks closed ones.
+;;; "tosafot" marks open notes; "tosafot-saved" marks closed ones. The "-reply" pair marks notes
+;;; a reader started on an exported page.
 
 (def ^:private hl-styles
   {"tosafot"       "background-color: rgba(250, 200, 40, .38);"
-   "tosafot-saved" "background-color: rgba(250, 200, 40, .16); text-decoration: underline dotted rgba(200, 150, 0, .9);"})
+   "tosafot-saved" "background-color: rgba(250, 200, 40, .16); text-decoration: underline dotted rgba(200, 150, 0, .9);"
+   "tosafot-reply"       "background-color: rgba(40, 180, 160, .30);"
+   "tosafot-reply-saved" "background-color: rgba(40, 180, 160, .12); text-decoration: underline dotted rgba(20, 130, 115, .9);"})
 
 (defn- highlight ^js [hl-name]
   (when (exists? js/CSS.highlights)
@@ -81,10 +84,14 @@
           (.append (or js/document.head js/document.documentElement) style)
           hl))))
 
-(defn highlight! [range & [saved?]]
+(defn highlight!
+  "Highlight `range` as an open note's text, or a closed one's if `saved?`. `reply?` uses the
+  colors of a note a reader started."
+  [range & [saved? reply?]]
   (when range
-    (some-> (highlight (if saved? "tosafot" "tosafot-saved")) (.delete range))
-    (some-> (highlight (if saved? "tosafot-saved" "tosafot")) (.add range))))
+    (let [base (if reply? "tosafot-reply" "tosafot")]
+      (some-> (highlight (if saved? base (str base "-saved"))) (.delete range))
+      (some-> (highlight (if saved? (str base "-saved") base)) (.add range)))))
 
 (defn unhighlight! [range]
   (when range

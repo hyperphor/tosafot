@@ -56,3 +56,29 @@
   (is (= "page-tosafot.html" (export/filename "")))
   (is (= "page-tosafot.html" (export/filename nil)))
   (is (= 60 (count (str/replace (export/filename (apply str (repeat 100 "a"))) "-tosafot.html" "")))))
+
+(deftest reply-filename-test
+  (is (= "lean-tosafot-bob-smith.html" (export/reply-filename "Lean" "Bob Smith")))
+  (is (= "lean-tosafot.html" (export/reply-filename "Lean" " "))))
+
+(defn- reply [id reader text]
+  (export/reply-message {:id id :reader reader :text text :created "2026-12-08T00:00:00.000Z"}))
+
+(deftest replies-test
+  (let [data {:export/author "Ada"
+              :export/notes [{:id "n1" :thread [{:id "m1" :who "Ada" :author {:type "human" :name "Ada"}}
+                                                {:id "m2" :who "AI" :author {:type "llm" :name "x"}}]}]}
+        d (-> data
+              (export/add-reply {:id "n1"} (reply "r1" "Bob" "Disagree."))
+              (export/add-reply {:id "n2" :target {:quote {:exact "q"}} :reply? true}
+                                (reply "r2" "Carol" "New note."))
+              (export/add-reply {:id "n1"} (reply "r3" "Ada" "Fair.")))]
+    (is (= ["m1" "m2" "r1" "r3"] (map :id (:thread (first (:export/notes d))))))
+    (is (= "comment" (:kind (get-in d [:export/notes 0 :thread 2]))))
+    (is (= {:quote {:exact "q"}} (get-in d [:export/notes 1 :target])))
+    (is (= ["Bob" "Carol"] (export/contributors d)) "annotator and models aren't contributors")
+    (testing "removing replies"
+      (let [d (-> d (export/remove-reply "n1" "r1") (export/remove-reply "n1" "m1"))]
+        (is (= ["m1" "m2" "r3"] (map :id (:thread (first (:export/notes d))))) "only replies go")
+        (is (= ["n1"] (map :id (:export/notes (export/remove-reply d "n2" "r2"))))
+            "a reader's note goes with its last reply")))))

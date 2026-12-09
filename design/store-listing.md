@@ -23,6 +23,7 @@ Upload `dist/tosafot-<version>.zip` from `bb package`.
 > • Save your own prompts from a note, or customize the built-in ones: rename them, change their questions, add instructions for the model, and choose which ones show as buttons.
 > • Share a note: copy it as Markdown, or open a post to X, Bluesky, or Mastodon with the quote and the page link.
 > • Export a note to Obsidian, Logseq, or another Markdown-based notebook. Pick the notebook's folder once, and each export adds the note to the latest journal page. Exporting it again updates it in place.
+> • Export a whole page with its notes as one HTML file that anyone can open, without Tosafot. Readers can reply to your notes or comment on other passages, then save a copy with their replies to send back.
 >
 > Tosafot uses your own API key. Anthropic is the default provider; any OpenAI-compatible API works too, including local models. Notes and settings stay on your computer, and the developer receives nothing. Page text goes to your provider only when you ask a question.
 >

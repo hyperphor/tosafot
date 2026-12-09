@@ -10,7 +10,7 @@
                   "meta[charset]" "meta[http-equiv='Content-Type' i]"
                   "link[rel~='modulepreload' i]" "link[rel~='preload' i][as='script' i]"]))
 
-(defn- data-json
+(defn data-json
   "Export data as JSON for a <script> element. Keys keep their namespace (\"export/notes\")."
   [data]
   (export/script-json (js/JSON.stringify (clj->js data :keyword-fn #(subs (str %) 1)))))
@@ -55,6 +55,17 @@
     (.append (or (.querySelector doc "body") doc)
              (script-el {:type "application/json" :id "tosafot-export"} (data-json data))
              (script-el {} (script-js viewer-js)))
+    (str "<!DOCTYPE html>\n" (.-outerHTML doc))))
+
+(defn resaved-html
+  "This exported page, as served, with its embedded notes replaced by `data`: for the viewer
+  to save a copy with a reader's replies. The viewer's own additions are left out."
+  [data]
+  (let [doc (.cloneNode js/document.documentElement true)]
+    (doseq [^js el (array-seq (.querySelectorAll doc "tosafot-host, style[data-tosafot]"))]
+      (.remove el))
+    (when-let [^js el (.querySelector doc "#tosafot-export")]
+      (set! (.-textContent el) (data-json data)))
     (str "<!DOCTYPE html>\n" (.-outerHTML doc))))
 
 (defn download!

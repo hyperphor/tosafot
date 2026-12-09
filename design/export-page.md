@@ -105,3 +105,37 @@ Just AI is fine
 ## Future (from above): further annotation by readers with the extension
 
 The embedded `:export/notes` keep raw text and authors, so the extension can import them as notes on the file's URL. Each imported note is tagged `{:type :human :name "Author"}`, and the reader's own turns are tagged with their name. This needs `:msg/author` to carry a name, which is a schema addition and a good thing to have anyway. Re-exporting then merges the notes and keeps both authors visible.
+
+
+## Export with feedback
+
+The recipient of such annotations naturally wants to talk back! (Esp if they are the original author). And they probably don't have the extension.
+
+### Easy : require the extension
+Doesn't work for my immediate use case (was to boss commenting on his writing).
+
+But say you do that.
+
+- That takes care of UI, what about actually transmitting the response? You would need to export and upload. That's OK, part of the paradigm (but so old-fashioned compared to real cloude solutions).
+
+Would need to make sure annotation-on-annotations work, and also choose a new color or something to distinguish. 
+
+### Even easier 
+(given that I don't have to actually do it myself)
+
+Package up the whole extension or enough of it that re-annotation works. That sounds a bit impractical, but why not try it.
+
+#### Done (branch export-feedback)
+
+The viewer embedded in an exported page now takes replies, so no extension is needed on either side:
+
+- Each note has a one-line **Reply…** box. Enter (or Reply) adds a comment; Shift+Enter is a newline.
+- Selecting page text shows a **Comment** button that starts a new note. Empty new notes are dropped on click-away or Escape, as in the extension.
+- The reader's name is asked for (`prompt()`) on their first reply and kept in `localStorage`.
+- Authorship: once anyone besides the annotator has replied, human turns show names instead of "Note", and each other person gets a color from a small palette (`export/contributors` order). Notes a reader started are highlighted teal (`tosafot-reply` highlights). The card says "Replies from …".
+- Readers can delete their own replies (not the annotator's turns); a reader's note goes with its last reply.
+- **Save with replies** (shown once there are unsaved replies) downloads `{title}-tosafot-{reader}.html`: the same file as served, with `#tosafot-export` rewritten (`snapshot/resaved-html`). Leaving with unsaved replies warns via `beforeunload`.
+- Replies are stored as `{:kind "comment" :author {:type "human" :name ..} :reply? true}` with raw `:text` and no `:html`; the viewer shows them as plain text (no Markdown, since the viewer doesn't carry `marked`/DOMPurify). Pure helpers: `export/reply-message`, `add-reply`, `remove-reply`, `contributors`, `reply-filename`.
+- e2e covers a reply, a reader-started note, the save, and reopening the saved copy.
+
+Not done: no asking the model from the viewer (no key); dragged positions and closed notes aren't saved into the copy; the extension still ignores exported files, so replies can't be pulled into the annotator's own notes (that is the import in Future above).
