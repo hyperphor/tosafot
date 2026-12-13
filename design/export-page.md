@@ -120,6 +120,11 @@ But say you do that.
 
 Would need to make sure annotation-on-annotations work, and also choose a new color or something to distinguish. 
 
+You could just do this now, except I think the extension is deliberately made to not work on already annotated pages. Could turn that off. 
+
+If that works, then add a "Install Tosafot to talk back" link and voila, viral (that's a joke).
+
+
 ### Even easier 
 (given that I don't have to actually do it myself)
 
