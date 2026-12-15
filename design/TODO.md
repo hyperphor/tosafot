@@ -1,3 +1,20 @@
+# IDEA
+let user choose a color for the annotation, that way if you want to make a new layer it is easy to distinguish (also using colors for different commenters, thats ok I guess)
+
+
+# TODO
+There's already a special display it puts up when it can't match an annotation to text – often happens if you annotate something on say a blog front page instead of the post. 
+
+But you can't do anything about them! Or even see them. They should display and offer some options:
+- delete
+- move to a better page
+
+
+# IDEA
+For annotations on local html files – would be nice to be able to move them to different file or web page. 
+
+Probably low priority
+
 # TODO When you pick "Define" in the menu
 Either do it immediately (probably better) or change the buttons at least to be just [Define], not [[Ask][Comment]] like now.
 
