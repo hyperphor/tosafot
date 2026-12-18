@@ -674,6 +674,38 @@ try {
   jt = await journal();
   check('re-export updates the block in place',
         (jt.match(/id:: /g) || []).length === 1 && jt.includes('\t- Second thought\n'), jt);
+
+  // Export all of the page's notes to a page of their own.
+  const pages = () => sw.evaluate(async () => {
+    const p = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('graph'))
+      .getDirectoryHandle('pages');
+    const out = {};
+    for await (const [n, h] of p.entries()) out[n] = await (await h.getFile()).text();
+    return out;
+  });
+  const exportPage = async () => {
+    await page.evaluate(() => { document.querySelector('tosafot-host').shadowRoot.querySelector('.note-msg').textContent = ''; });
+    await (await $('.note-head .share-btn')).click();
+    await (await $('.share .menu .export-page')).click();
+    await waitFor('.note-msg', 'on tosafot/');
+  };
+  await exportPage();
+  let pg = await pages();
+  let [pname, ptext] = Object.entries(pg)[0] ?? [];
+  check('page export writes one page, named with the tag as namespace',
+        Object.keys(pg).length === 1 && pname.startsWith('tosafot%2F'), JSON.stringify(Object.keys(pg)));
+  check('the page has url:: and the note keyed by tosafot-id::',
+        ptext?.includes(`url:: ${base}/page\n`) && ptext.includes('- > Curry-Howard correspondence\n  tosafot-id:: ')
+        && !/^\s*id:: /m.test(ptext), ptext);
+  const nNotes = (ptext.match(/tosafot-id:: /g) || []).length;
+  await follow('Third thought', true);
+  await waitFor('.note .thread', 'Third thought');
+  await exportPage();
+  pg = await pages();
+  ptext = pg[pname];
+  check('page re-export updates the note in place',
+        Object.keys(pg).length === 1 && (ptext.match(/tosafot-id:: /g) || []).length === nNotes
+        && (ptext.match(/Third thought/g) || []).length === 1, ptext);
   await closeNote();
 
   // Missing key -> settings prompt

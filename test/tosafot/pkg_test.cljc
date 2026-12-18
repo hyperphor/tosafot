@@ -59,3 +59,31 @@
              (pkg/upsert (str "- first\n" b1 "\n- last\n") b2 "abc")))
       (is (pkg/contains-block? (str "- first\n" b1) "abc"))
       (is (not (pkg/contains-block? "- first" "abc"))))))
+
+(deftest page-test
+  (is (= "tosafot/A page about b" (pkg/page-name "#tosafot" "A: [page] about/b" "u")))
+  (is (= "tosafot/https x.org a" (pkg/page-name "tosafot" "" "https://x.org/a")))
+  (is (= "tosafot___A page.md" (pkg/page-file-name "tosafot/A page" true)))
+  (is (= "tosafot%2FA page.md" (pkg/page-file-name "tosafot/A page" false)))
+  (is (pkg/triple-lowbar? "{:file/name-format :triple-lowbar\n}"))
+  (is (not (pkg/triple-lowbar? "{:journal/page-title-format \"yyyy\"}")))
+  (let [ann (fn [id start quote text]
+              {:annotation/id id :annotation/target {:quote {:exact quote} :pos {:start start}}
+               :annotation/thread [(core/message {:type :human} text :kind :comment)]})
+        a (ann "a" 50 "later  passage" "second")
+        b (ann "b" 10 "early" "first")
+        opts {:name "tosafot/T" :url "https://x.org/a" :title "T [x]" :tag "tosafot"}
+        text (pkg/page-text nil [a b] opts)]
+    (testing "a new page has properties, a link back, and notes in page order"
+      (is (= (str "title:: tosafot/T\nurl:: https://x.org/a\ntags:: tosafot\n\n"
+                  "- Source: [T x](https://x.org/a)\n"
+                  "- > early\n  tosafot-id:: b\n\t- first\n"
+                  "- > later passage\n  tosafot-id:: a\n\t- second\n")
+             text))
+      (is (= "https://x.org/a" (pkg/page-url text))))
+    (testing "re-export updates notes in place, keeps other blocks, appends new ones"
+      (let [edited (str text "- my own block\n")
+            again (pkg/page-text edited [(ann "b" 10 "early" "first, edited") (ann "c" 5 "new" "third")] opts)]
+        (is (str/includes? again "- > early\n  tosafot-id:: b\n\t- first, edited\n- > later passage"))
+        (is (str/includes? again "- my own block\n- > new\n  tosafot-id:: c"))
+        (is (= 1 (count (re-seq #"tosafot-id:: b" again))))))))

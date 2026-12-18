@@ -277,9 +277,10 @@ a.home:hover .title { text-decoration: underline; }
     svg))
 
 (defn- share-menu
-  "Share button with a menu: Copy Markdown, the notebook export (if `on-export`, named
-  `export-label`), then (on-share service) for each share-services key."
-  [on-copy on-share on-export export-label]
+  "Share button with a menu: Copy Markdown, the notebook exports (if `on-export`, named
+  `export-label`; `on-export-page` exports all the page's notes), then (on-share service) for
+  each share-services key."
+  [on-copy on-share on-export export-label on-export-page]
   (let [menu (h [:div {:class "menu" :style "display:none"}])
         show! #(set! (.. menu -style -display) (if % "" "none"))
         pick (fn [f] (fn [] (show! false) (f)))]
@@ -289,7 +290,12 @@ a.home:hover .title { text-decoration: underline; }
     (when on-export
       (.append menu (h [:button {:class "item export" :title "Add this note to your notebook's latest note"
                                  :on-click (pick on-export)}
-                        (icon :notebook) export-label])))
+                        (icon :notebook) export-label]))
+      (when on-export-page
+        (.append menu (h [:button {:class "item export-page"
+                                   :title "Put every note on this web page on its own notebook page"
+                                   :on-click (pick on-export-page)}
+                          (icon :notebook) "All notes on this page"]))))
     (.append menu (h [:hr]))
     (doseq [[k {:keys [label]}] core/share-services]
       (.append menu (h [:button {:class "item" :title (str "Open a " label " post with this note")
@@ -353,7 +359,7 @@ a.home:hover .title { text-decoration: underline; }
 (defn sidenote
   "Ephemeral note holding a thread, with a composer for follow-ups and comments.
   Submitting clears the composer; asking is refused (text kept) while an answer streams."
-  [{:keys [quote on-close on-copy on-share on-export export-label on-ask on-comment on-stop on-delete
+  [{:keys [quote on-close on-copy on-share on-export export-label on-export-page on-ask on-comment on-stop on-delete
            actions on-save-prompt on-edit on-edit-comment on-move mode prefill width] :as pos}]
   (let [comment-first (atom (= mode :comment))
         pending (atom prefill)   ; the prompt last picked, for its instructions
@@ -372,7 +378,7 @@ a.home:hover .title { text-decoration: underline; }
         el (h [:div {:class "sd note"}
                [:div {:class "note-head"}
                 (home-link (logo 14) [:span {:class "title"} "Tosafot"])
-                (share-menu on-copy on-share on-export export-label)
+                (share-menu on-copy on-share on-export export-label on-export-page)
                 [:button {:class "delete" :title "Delete this note" :on-click on-delete
                           :style "display:none"} "Delete"]
                 [:button {:class "close" :title "Close" :on-click on-close} "×"]]

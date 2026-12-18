@@ -283,6 +283,24 @@
                   (some-> el (ui/note-message! (.-message e) :error? true
                                                :action ["Open settings" open-options!])))))))
 
+(defn- export-page!
+  "Write every saved note on this page to the page's own notebook page; report on note `id`."
+  [id]
+  (let [el (:el (note id))
+        anns (keep #(when (get-in % [:annotation :annotation/saved?]) (:annotation %))
+                   (vals (:notes @state)))]
+    ;; Title from the oldest note, so a page whose title drifts keeps one notebook page.
+    (-> (send! {:type "pkg/export-page" :annotations anns
+                :title (or (:annotation/title (first (sort-by #(some-> (:annotation/created %) inst-ms) anns)))
+                           js/document.title)
+                :url (core/normalize-url js/location.href)})
+        (.then (fn [page]
+                 (some-> el (ui/note-message! (str "Put " (count anns) " note"
+                                                   (when (not= 1 (count anns)) "s") " on " page)))))
+        (.catch (fn [^js e]
+                  (some-> el (ui/note-message! (.-message e) :error? true
+                                               :action ["Open settings" open-options!])))))))
+
 (defn- comment! [id text]
   (add-turn! id (core/message {:type :human} text :kind :comment))
   (persist! id))
@@ -445,6 +463,7 @@
                                    :on-edit open-options!
                                    :on-export (when (pkg-ready?) #(export! id))
                                    :export-label (:pkg-label @state)
+                                   :on-export-page (when (pkg-ready?) #(export-page! id))
                                    :on-copy #(js/navigator.clipboard.writeText
                                               (core/thread->markdown (:annotation (note id))))
                                    :on-share #(js/window.open

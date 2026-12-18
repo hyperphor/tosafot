@@ -117,20 +117,20 @@
 (defn- top-level? [l] (str/starts-with? l "-"))
 
 (defn- block-range
-  "[start end) line indexes of the top-level block holding `id:: id`, or nil."
-  [lines id]
-  (when-let [i (first (keep-indexed #(when (= (str "id:: " id) (str/trim %2)) %1) lines))]
+  "[start end) line indexes of the top-level block holding `prop:: id` (default id::), or nil."
+  [lines id & [prop]]
+  (when-let [i (first (keep-indexed #(when (= (str (or prop "id") ":: " id) (str/trim %2)) %1) lines))]
     (let [start (or (last (filter #(top-level? (lines %)) (range (inc i)))) i)
           end (or (first (filter #(top-level? (lines %)) (range (inc start) (count lines))))
                   (count lines))]
       [start end])))
 
 (defn upsert
-  "File `text` with `block-text` replacing the block whose id:: is `id`, or appended as a new
-  top-level block. A journal holding only Logseq's empty bullet is replaced."
-  [text block-text id]
+  "File `text` with `block-text` replacing the block whose `prop` (default id::) is `id`, or
+  appended as a new top-level block. A journal holding only Logseq's empty bullet is replaced."
+  [text block-text id & [prop]]
   (let [lines (vec (str/split-lines (or text "")))]
-    (if-let [[s e] (block-range lines id)]
+    (if-let [[s e] (block-range lines id prop)]
       (str (str/join "\n" (concat (subvec lines 0 s) [block-text] (subvec lines e))) "\n")
       (let [body (str/trimr (or text ""))]
         (if (contains? #{"" "-"} body)
@@ -138,3 +138,52 @@
           (str body "\n" block-text "\n"))))))
 
 (defn contains-block? [text id] (some? (block-range (vec (str/split-lines (or text ""))) id)))
+
+;;; A page holding all of a web page's notes.
+
+(def page-prop "tosafot-id")
+
+(defn page-name
+  "Notebook page name for a web page: `tag`/`title`, minus characters that upset file names or
+  Logseq links."
+  [tag title url]
+  (let [clean #(-> (str %) (str/replace #"[\[\]#/\\:<>\"|?*%^]" " ") (str/replace #"\s+" " ") str/trim)
+        t (clean (or (not-empty title) url))]
+    (str (clean (str/replace-first (str/trim (str tag)) #"^#" "")) "/"
+         (subs t 0 (min 100 (count t))))))
+
+(defn page-file-name
+  "File name for page `name` (no reserved characters but /) in a graph using `triple-lowbar?`."
+  [name triple-lowbar?]
+  (str (str/replace name "/" (if triple-lowbar? "___" "%2F")) ".md"))
+
+(defn triple-lowbar?
+  "Whether a Logseq config.edn text sets :file/name-format :triple-lowbar."
+  [config-text]
+  (boolean (re-find #":file/name-format\s+:triple-lowbar" (str config-text))))
+
+(defn page-url
+  "The url:: page property in page `text`, or nil."
+  [text]
+  (some->> (str/split-lines (str text))
+           (take-while #(not (str/starts-with? % "-")))
+           (some #(second (re-find #"^url::\s*(\S+)" %)))))
+
+(defn page-note-block
+  "A note as a block on its page: the quote, then the thread. Keyed by tosafot-id:: rather than
+  id::, since the same note may also sit in a journal."
+  [{:annotation/keys [id target thread]}]
+  (let [quote (str/trim (str/replace (get-in target [:quote :exact] "") #"\s+" " "))]
+    {:content (if (seq quote) (str "> " quote) "(no quote)")
+     :props {(keyword page-prop) (str id)}
+     :children (thread-blocks thread)}))
+
+(defn page-text
+  "Page `text` (nil for a new page) with each of `anns` added or updated, in page order.
+  A new page starts with title::, url:: and tags:: and a link back."
+  [text anns {:keys [name url title tag]}]
+  (let [header (str "title:: " name "\nurl:: " url "\ntags:: " (str/replace (tag-ref tag) #"^#" "")
+                    "\n\n- Source: [" (str/replace (or (not-empty title) url) #"[\[\]]" "") "](" url ")\n")]
+    (reduce (fn [t a] (upsert t (render [(page-note-block a)]) (str (:annotation/id a)) page-prop))
+            (or text header)
+            (sort-by #(get-in % [:annotation/target :pos :start] 0) anns))))

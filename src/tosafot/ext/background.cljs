@@ -43,7 +43,7 @@
 
 (defn- store-op
   "Promise of the reply to an annotation storage message, or nil if `msg` isn't one."
-  [{:keys [type url annotation id]}]
+  [{:keys [type url annotation annotations id title]}]
   (case type
     "ann/list"   (.then (tm/find "annotation" {:attrs {:annotation/url url}})
                         #(->js (mapv :obj %)))
@@ -52,6 +52,9 @@
     "ann/delete" (tm/delete (core/annotation-uri id))
     "pkg/export" (.then (config/load-settings)
                         #(files/export! (core/revive annotation) (:pkg-tag %)))
+    "pkg/export-page" (.then (config/load-settings)
+                             #(files/export-page! (mapv core/revive annotations)
+                                                  {:url url :title title :tag (:pkg-tag %)}))
     nil))
 
 (defn- on-message [^js msg _sender respond]

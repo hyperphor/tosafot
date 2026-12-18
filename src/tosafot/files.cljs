@@ -75,6 +75,19 @@
 
 (defn- error [code msg] (doto (js/Error. msg) (aset "code" code)))
 
+(defn- writable-graph
+  "Promise of the graph folder handle, once write permission is known to be granted."
+  []
+  (.then (graph-handle)
+         (fn [h]
+           (if-not h
+             (throw (error "not-configured" "No notebook folder is set."))
+             (.then (permission h)
+                    (fn [p]
+                      (if (= "granted" p)
+                        h
+                        (throw (error "permission" "Tosafot needs permission to write to the notebook folder.")))))))))
+
 (defn export!
   "Write `ann` into the graph: replacing its block in the journal it went to before, if it's
   still there, else at the end of the latest journal. Promise of the journal file name.
@@ -82,15 +95,8 @@
   [ann tag]
   (let [id (str (:annotation/id ann))
         block (pkg/render [(pkg/note-block ann tag)])]
-    (-> (graph-handle)
-        (.then (fn [h]
-                 (if-not h
-                   (throw (error "not-configured" "No notebook folder is set."))
-                   (.then (permission h)
-                          (fn [p]
-                            (if (= "granted" p)
-                              (journals-dir h)
-                              (throw (error "permission" "Tosafot needs permission to write to the notebook folder."))))))))
+    (-> (writable-graph)
+        (.then journals-dir)
         (.then (fn [dir]
                  (let [prev (:annotation/pkg-file ann)]
                    (-> (if prev (read-text dir prev) (js/Promise.resolve nil))
@@ -104,3 +110,37 @@
                        (.then (fn [[name text]]
                                 (.then (write-text! dir name (pkg/upsert text block id))
                                        (constantly name)))))))))))
+
+(defn- page-file
+  "Promise of [name file-name text] for the page holding `url`'s notes: the first of name,
+  name 2, name 3… that is new or already has url:: `url`."
+  [^js dir base url triple?]
+  (let [try-n (fn try-n [n]
+                (let [name (if (= n 1) base (str base " " n))
+                      file (pkg/page-file-name name triple?)]
+                  (.then (read-text dir file)
+                         (fn [text]
+                           (if (or (nil? text) (= url (pkg/page-url text)))
+                             [name file text]
+                             (try-n (inc n)))))))]
+    (try-n 1)))
+
+(defn export-page!
+  "Add or update `anns` (one web page's notes) on that page's own page in a Logseq graph.
+  Promise of the page name. Rejects like export!, or with .code \"not-logseq\"."
+  [anns {:keys [url title tag]}]
+  (-> (writable-graph)
+      (.then (fn [^js h]
+               (-> (.getDirectoryHandle h "journals")
+                   (.catch #(throw (error "not-logseq" "Exporting a whole page needs a Logseq graph folder.")))
+                   (.then #(js/Promise.all
+                            #js [(.getDirectoryHandle h "pages" #js {:create true})
+                                 (-> (.getDirectoryHandle h "logseq")
+                                     (.then (fn [d] (read-text d "config.edn")))
+                                     (.catch (constantly nil)))])))))
+      (.then (fn [[^js dir config]]
+               (-> (page-file dir (pkg/page-name tag title url) url (pkg/triple-lowbar? config))
+                   (.then (fn [[name file text]]
+                            (.then (write-text! dir file (pkg/page-text text anns {:name name :url url
+                                                                                    :title title :tag tag}))
+                                   (constantly name)))))))))
