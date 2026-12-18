@@ -1,26 +1,17 @@
-# Configuration
+# Next > 0.8.1
 
-Root directory of Logseq graph (let's say)
-Tag
-
-If those aren't configured option doesn't show upa
-
-
-# Action
-
-Export to PKG:
-- find destination (let's say, most recent (lexicallY) journal file)
-- writes current block (source, comments, llms) to a new top-level block at end of file
-- Adds tag #tosafot (configurable) and URLof origin page/title as header
-  eg could be #blyg
-  
-- ThirdMind takes care of any other automation (if needed)
+A separate commands:
+# DONE Export to journal...
+# Export to current page...  
+(actually no idea how this would work, unless you can use applescript or something. Thirdmind can't )
 
 
-# Changes
+# DONE Export to blyg (which is just journal with a #blyg tag)
 
-Need separate commands:
-Export to journal...
-Export to current page...  (actually no idea how this would work, unless you can use applescript or something. Thirdmind can't )
-  and maybe
-Export to blyg (which is just journal with a #blyg tag)
+
+# Export page annotations
+- export ALL annotations on a web page
+- to a PKG page corresponding to the web page (Didn't I design this already?)
+- tosafot/<name> but needs to be collision aware
+the page should have the url as as a property and later annotations should end up there. 
+
