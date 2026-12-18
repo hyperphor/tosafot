@@ -1,3 +1,7 @@
+# UI
+The popup needs a close box, or something stronger, the user needs a way to turn it off on a page (and turn it back on again).
+Could minimize
+
 # IDEA
 let user choose a color for the annotation, that way if you want to make a new layer it is easy to distinguish (also using colors for different commenters, thats ok I guess)
 
