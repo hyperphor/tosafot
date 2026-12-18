@@ -1,8 +1,10 @@
 // End-to-end check: load the built extension in Chrome for Testing, point it at a mock
 // Anthropic SSE server, and drive select -> Ask -> streamed sidenote. Run via `bb e2e`.
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer';
 
 const extPath = path.resolve(process.env.EXT_DIR ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '../ext'));
@@ -69,6 +71,7 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
 let failures = 0;
+let viewerBrowser = null;
 function check(label, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${ok ? '' : '  ' + detail}`);
   if (!ok) failures++;
@@ -686,7 +689,7 @@ try {
   const exportPage = async () => {
     await page.evaluate(() => { document.querySelector('tosafot-host').shadowRoot.querySelector('.note-msg').textContent = ''; });
     await (await $('.note-head .share-btn')).click();
-    await (await $('.share .menu .export-page')).click();
+    await (await $('.share .menu .export-pkg-page')).click();
     await waitFor('.note-msg', 'on tosafot/');
   };
   await exportPage();
@@ -708,6 +711,210 @@ try {
         && (ptext.match(/Third thought/g) || []).length === 1, ptext);
   await closeNote();
 
+  // ---- Export page with notes: one HTML file that shows the notes without the extension
+  await sw.evaluate(async () => {
+    const k = 'snapdragon/settings';
+    const s = (await chrome.storage.local.get(k))[k];
+    await chrome.storage.local.set({ [k]: { ...s, 'author-name': 'Test Author' } });
+  });
+  await page.goto(`${base}/page?export`);
+  await new Promise(r => setTimeout(r, 300));
+  // Everything below finds a note by the text of its quote.
+  const selectText = (sel, text) => page.evaluate((sel, text) => {
+    const t = document.querySelector(sel).firstChild;
+    const r = document.createRange();
+    r.setStart(t, t.data.indexOf(text)); r.setEnd(t, t.data.indexOf(text) + text.length);
+    getSelection().removeAllRanges(); getSelection().addRange(r);
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  }, sel, text);
+  const notesIn = p => p.evaluate(() =>
+    [...document.querySelector('tosafot-host').shadowRoot.querySelectorAll('.note')].map(n => ({
+      quote: n.querySelector('.quote').textContent, x: n.offsetLeft, y: n.offsetTop,
+      compact: n.classList.contains('compact'),
+      metas: [...n.querySelectorAll('.turn .meta')].map(m => m.textContent),
+      html: [...n.querySelectorAll('.turn .text')].map(m => m.innerHTML),
+    })));
+  const dragNote = async (p, quote, dx, dy) => {
+    const h = await p.evaluate(q => {
+      const n = [...document.querySelector('tosafot-host').shadowRoot.querySelectorAll('.note')]
+        .find(n => n.querySelector('.quote').textContent.includes(q));
+      const r = n.querySelector('.note-head .title').getBoundingClientRect();
+      return { x: r.right + 30, y: r.top + r.height / 2 };
+    }, quote);
+    await p.mouse.move(h.x, h.y);
+    await p.mouse.down();
+    await p.mouse.move(h.x + dx, h.y + dy, { steps: 5 });
+    await p.mouse.up();
+  };
+  await selectText('#intro', 'proof of a proposition');
+  await waitFor('.toolbar');
+  await (await $('.toolbar .item.ask')).click();
+  await waitFor('.note .composer textarea');
+  await submit('Key idea of the page', true);
+  await waitFor('.turn.comment .text', 'Key idea');
+  await openNote();
+  await submit('What is this?');
+  await page.waitForFunction(() => [...document.querySelector('tosafot-host').shadowRoot.querySelectorAll('.note')]
+    .some(n => n.textContent.includes('proofs to programs') && !n.querySelector('button.ask').disabled),
+  { timeout: 10000 });
+  await dragNote(page, 'Curry-Howard', -100, 60);
+  await new Promise(r => setTimeout(r, 300));
+  // A script the page ran; the export must not carry it.
+  await page.evaluate(() => document.body.append(
+    Object.assign(document.createElement('script'), { textContent: 'window.__pageScriptRan = true;' })));
+  const inExtension = await notesIn(page);
+
+  const dlDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tosafot-e2e-'));
+  await (await browser.target().createCDPSession())
+    .send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dlDir });
+  // From the ask note: the compact comment note hides its header until hovered.
+  await page.evaluate(() => {
+    const n = [...document.querySelector('tosafot-host').shadowRoot.querySelectorAll('.note')]
+      .find(n => n.querySelector('.quote').textContent.includes('Curry-Howard'));
+    n.querySelector('.note-head .share-btn').click();
+    n.querySelector('.share .menu .export-page').click();
+  });
+  let dlName;
+  for (let i = 0; i < 100 && !dlName; i++) {
+    await new Promise(r => setTimeout(r, 100));
+    dlName = fs.readdirSync(dlDir).find(f => f.endsWith('.html'));
+  }
+  check('export downloads an HTML file named for the page', dlName === 'lean-tutorial-tosafot.html', String(dlName));
+
+  if (dlName) {
+    viewerBrowser = await puppeteer.launch({ headless: true, args: ['--no-first-run'] });
+    const vp = await viewerBrowser.newPage();
+    const extRequests = [], pageErrors = [];
+    vp.on('request', r => { if (r.url().startsWith('chrome-extension:')) extRequests.push(r.url()); });
+    vp.on('pageerror', e => pageErrors.push(e.message));
+    await vp.setViewport({ width: 1280, height: 800 });
+    await vp.goto(pathToFileURL(path.join(dlDir, dlName)).href);
+    const vWait = (sel, timeout = 5000) => vp.waitForFunction(
+      s => document.querySelector('tosafot-host')?.shadowRoot?.querySelector(s), { timeout }, sel)
+      .then(() => true, () => false);
+    check('exported page shows its header card without the extension', await vWait('.card'));
+    check('header card names the author',
+          (await vp.evaluate(() => document.querySelector('tosafot-host').shadowRoot.querySelector('.card .by')
+            .textContent)) === 'Annotated by Test Author with Tosafot');
+    check('page scripts are stripped; only the data and viewer remain',
+          await vp.evaluate(() => document.scripts.length === 2 && !window.__pageScriptRan
+                            && document.getElementById('tosafot-export')?.type === 'application/json'));
+    const vNotes = await notesIn(vp);
+    check('exported page shows both notes', vNotes.length === 2, JSON.stringify(vNotes));
+    check('both passages highlighted', (await vp.evaluate(() => CSS.highlights.get('tosafot')?.size)) === 2);
+    const byQuote = (ns, q) => ns.find(n => n.quote.includes(q));
+    const ask = byQuote(vNotes, 'Curry-Howard'), cmt = byQuote(vNotes, 'proof of a proposition');
+    check('turns are labelled with the author, model, and Note',
+          ask?.metas[0].startsWith('Test Author · ') && ask?.metas[1].startsWith('claude-opus-5-5 · ')
+          && cmt?.metas[0].startsWith('Note · '), JSON.stringify(vNotes.map(n => n.metas)));
+    check('answers keep their rendered Markdown', ask?.html[1].includes('<strong>Curry-Howard</strong>'), ask?.html[1]);
+    check('a note ending in a comment opens compact', cmt?.compact === true);
+    check('notes sit where they were in the extension, dragged one included',
+          inExtension.every(e => { const v = byQuote(vNotes, e.quote.slice(0, 12));
+                                   return v && Math.abs(v.x - e.x) <= 1 && Math.abs(v.y - e.y) <= 1; }),
+          JSON.stringify([inExtension.map(({ quote, x, y }) => ({ quote, x, y })),
+                          vNotes.map(({ quote, x, y }) => ({ quote, x, y }))]));
+
+    await dragNote(vp, 'Curry-Howard', 50, 40);
+    const moved = byQuote(await notesIn(vp), 'Curry-Howard');
+    check('notes can be dragged', moved?.x === ask?.x + 50 && moved?.y === ask?.y + 40, JSON.stringify([ask, moved]));
+    await vp.evaluate(() => [...document.querySelector('tosafot-host').shadowRoot.querySelectorAll('.note')]
+      .find(n => n.querySelector('.quote').textContent.includes('Curry-Howard'))
+      .querySelector('.note-head button.close').click());
+    check('× closes a note, leaving its text highlighted',
+          (await notesIn(vp)).length === 1 && (await vp.evaluate(() => CSS.highlights.get('tosafot-saved')?.size)) === 1);
+    const pt = await vp.evaluate(() => {
+      const t = document.querySelector('#target').firstChild;
+      const r = document.createRange(); r.setStart(t, 4); r.setEnd(t, 31);
+      const b = r.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    });
+    await vp.mouse.click(pt.x, pt.y);
+    check('clicking the highlight reopens the note', (await notesIn(vp)).length === 2);
+    const toggle = () => vp.evaluate(() =>
+      document.querySelector('tosafot-host').shadowRoot.querySelector('.card .actions button').click());
+    await toggle();
+    const hidden = (await notesIn(vp)).length;
+    await toggle();
+    check('Hide/Show notes toggles them all', hidden === 0 && (await notesIn(vp)).length === 2);
+
+    // ---- A reader without the extension replies, starts a note, and saves a copy to send back
+    const vShadow = fn => vp.evaluate(fn);
+    vp.on('dialog', d => d.accept('Reader Bob'));
+    check('no Save button before any reply',
+          await vShadow(() => document.querySelector('tosafot-host').shadowRoot
+            .querySelector('.card .save').style.display === 'none'));
+    await vp.evaluate(() => {
+      const n = [...document.querySelector('tosafot-host').shadowRoot.querySelectorAll('.note')]
+        .find(n => n.querySelector('.quote').textContent.includes('Curry-Howard'));
+      n.querySelector('.composer textarea').value = 'I disagree <b>strongly</b>.';
+      n.querySelector('.composer button.reply').click();
+    });
+    const afterReply = byQuote(await notesIn(vp), 'Curry-Howard');
+    check('a reply shows under the reader\'s name, as plain text',
+          afterReply?.metas.at(-1).startsWith('Reader Bob · ')
+          && afterReply?.html.at(-1) === 'I disagree &lt;b&gt;strongly&lt;/b&gt;.'
+          && afterReply?.metas[0].startsWith('Test Author · '), JSON.stringify(afterReply));
+    check('the card lists who replied',
+          (await vShadow(() => document.querySelector('tosafot-host').shadowRoot.querySelector('.card .replies')
+            .textContent)) === 'Replies from Reader Bob');
+    await vp.evaluate(() => {
+      const t = document.querySelector('#target').nextElementSibling.firstChild;
+      const i = t.data.indexOf('a function');
+      const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 'a function'.length);
+      getSelection().removeAllRanges(); getSelection().addRange(r);
+      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    check('selecting text offers a Comment button', await vWait('.bubble'));
+    await vp.evaluate(() => document.querySelector('tosafot-host').shadowRoot.querySelector('.bubble').click());
+    await vp.keyboard.type('Why a function?');
+    await vp.keyboard.press('Enter');
+    const fresh = byQuote(await notesIn(vp), 'a function');
+    check('a reader can start a note on selected text',
+          fresh?.metas.length === 1 && fresh.metas[0].startsWith('Reader Bob · '), JSON.stringify(fresh));
+    check('a reader\'s note is highlighted in its own color',
+          (await vp.evaluate(() => CSS.highlights.get('tosafot-reply')?.size)) === 1);
+
+    const vDl = fs.mkdtempSync(path.join(os.tmpdir(), 'tosafot-e2e-reply-'));
+    await (await viewerBrowser.target().createCDPSession())
+      .send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: vDl });
+    await vShadow(() => document.querySelector('tosafot-host').shadowRoot.querySelector('.card .save').click());
+    let replyName;
+    for (let i = 0; i < 100 && !replyName; i++) {
+      await new Promise(r => setTimeout(r, 100));
+      replyName = fs.readdirSync(vDl).find(f => f.endsWith('.html'));
+    }
+    check('Save with replies downloads a copy named for the reader',
+          replyName === 'lean-tutorial-tosafot-reader-bob.html', String(replyName));
+    if (replyName) {
+      const rp = await viewerBrowser.newPage();
+      rp.on('pageerror', e => pageErrors.push(e.message));
+      await rp.setViewport({ width: 1280, height: 800 });
+      await rp.goto(pathToFileURL(path.join(vDl, replyName)).href);
+      await rp.waitForFunction(() => document.querySelector('tosafot-host')?.shadowRoot?.querySelector('.card'),
+                               { timeout: 5000 });
+      const rNotes = await notesIn(rp);
+      check('the saved copy has the notes and the replies',
+            rNotes.length === 3
+            && byQuote(rNotes, 'Curry-Howard')?.metas.at(-1).startsWith('Reader Bob · ')
+            && byQuote(rNotes, 'a function')?.html[0] === 'Why a function?', JSON.stringify(rNotes));
+      const left = await rp.evaluate(() => ({ scripts: document.scripts.length,
+                                              hosts: document.querySelectorAll('tosafot-host').length,
+                                              styles: document.querySelectorAll('style[data-tosafot]').length }));
+      check('the saved copy carries one viewer and no leftover UI',
+            left.scripts === 2 && left.hosts === 1 && left.styles <= 4, JSON.stringify(left));
+      await rp.close();
+    }
+    fs.rmSync(vDl, { recursive: true, force: true });
+    check('the exported page makes no requests to the extension', extRequests.length === 0, extRequests.join(' '));
+    check('the exported page raises no errors', pageErrors.length === 0, pageErrors.join(' | '));
+    await viewerBrowser.close();
+    viewerBrowser = null;
+  }
+  fs.rmSync(dlDir, { recursive: true, force: true });
+  await page.evaluate(() => document.querySelector('tosafot-host').shadowRoot
+    .querySelectorAll('.note-head button.close').forEach(b => b.click()));
+
   // Missing key -> settings prompt
   await setProvider('');
   await openNote();
@@ -715,6 +922,7 @@ try {
   check('missing key shows settings prompt',
         await waitFor('.turn.llm .status.error', 'Open settings').then(() => true, () => false));
 } finally {
+  await viewerBrowser?.close();
   await browser.close();
   server.close();
 }

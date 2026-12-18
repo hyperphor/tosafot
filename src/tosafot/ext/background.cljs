@@ -67,9 +67,15 @@
                         (respond #js {:ok false :error (.-message e) :code (.-code e)}))))
           ;; Keep the channel open for the async reply.
           true)
-      (do (when (= "open-options" (:type m))
-            (.openOptionsPage js/chrome.runtime))
-          false))))
+      (case (:type m)
+        "open-options"  (do (.openOptionsPage js/chrome.runtime) false)
+        ;; The exported-page viewer, read here so pages can't probe for the extension's files.
+        "viewer-source" (do (-> (js/fetch (js/chrome.runtime.getURL "js/viewer/viewer.js"))
+                                (.then #(.text %))
+                                (.then #(respond #js {:ok true :value %}))
+                                (.catch (fn [^js e] (respond #js {:ok false :error (.-message e)}))))
+                            true)
+        false))))
 
 (defn- open-note
   "Ask the tab's content script to open a note on the selection; Promise of whether it did."

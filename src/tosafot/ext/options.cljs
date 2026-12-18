@@ -193,7 +193,7 @@
 (defn- invalid-actions [actions]
   (filter #(or (str/blank? (:label %)) (str/blank? (:prompt %))) actions))
 
-(defn- view [{:keys [providers system-prompt show-bubble? open-notes? actions] :as s}]
+(defn- view [{:keys [providers system-prompt show-bubble? open-notes? actions author-name] :as s}]
   (let [active (:id (config/active-provider s))]
     [:div
      (for [p providers] (provider-card p (= active (:id p))))
@@ -212,6 +212,9 @@
        [:input {:type "checkbox" :checked open-notes?
                 :on-change #(swap! settings assoc :open-notes? (.. % -target -checked))}]
        "Open a page's notes when it loads (notes you close stay closed)"]
+      (field "Your name (shown on pages you export with Share → Export page with notes)"
+             [:input {:type "text" :class "author-name" :value author-name :placeholder "Optional"
+                      :on-input #(swap! settings assoc :author-name (.. % -target -value))}])
       (field "Extra system prompt"
              [:textarea {:value system-prompt
                          :on-input #(swap! settings assoc :system-prompt (.. % -target -value))}])]

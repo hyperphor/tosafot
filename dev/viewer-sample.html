@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<!-- Hand test for the exported-page viewer (tosafot.viewer). Build it with
+     `npx shadow-cljs release viewer`, then open this file directly in a browser
+     that does not have the extension (or has it off). Expect:
+     - a header card top right: "Annotated by Ada Lovelace with Tosafot", date, original page link,
+       a Hide/Show notes button, and one note that couldn't be placed;
+     - an open note beside paragraph 2 (an ask with a Markdown answer);
+     - a compact note beside the list item (ends in a comment), expanding on hover;
+     - a note dragged left of the heading;
+     - paragraph 3's quote highlighted only (hidden note): clicking it opens the note;
+     - notes drag by their header, × closes them leaving a dimmer highlight, clicking that reopens;
+     - typing in a note's Reply… box and pressing Enter asks your name once, then adds a colored reply;
+     - selecting text shows a Comment button that starts a note; Save with replies downloads a copy. -->
+<html><head><meta charset="utf-8"><title>Lean tutorial</title></head>
+<body style="max-width:560px;margin:40px;font:16px/1.5 Georgia,serif">
+<h1>Propositions as types</h1>
+<p>In Lean, a proof of a proposition is a term whose type is that proposition.</p>
+<p>The Curry-Howard correspondence says that implication corresponds to function types.</p>
+<p>So a proof of p → q is a function taking proofs of p to proofs of q.</p>
+<ul><li>Conjunction corresponds to product types.</li><li>Disjunction corresponds to sum types.</li></ul>
+<script type="application/json" id="tosafot-export">
+{"export/version": 1,
+ "export/tool": {"name": "Tosafot", "version": "0.9.0", "url": "https://github.com/hyperphor/tosafot"},
+ "export/author": "Ada Lovelace",
+ "export/created": "2026-12-02T15:04:00.000Z",
+ "export/source": {"url": "https://example.org/lean/props", "title": "Lean tutorial"},
+ "export/notes": [
+  {"id": "n-heading", "target": {"quote": {"exact": "Propositions as types"}},
+   "offset": {"dx": -400, "dy": 0},
+   "thread": [{"id": "m1", "who": "Note", "kind": "comment", "author": {"type": "human", "name": "Ada Lovelace"},
+               "text": "Dragged into the left margin.", "created": "2026-12-02T15:00:00.000Z",
+               "html": "<p>Dragged into the left margin.</p>"}]},
+  {"id": "n-ask", "target": {"quote": {"exact": "Curry-Howard correspondence"}},
+   "thread": [{"id": "m2", "who": "Ada Lovelace", "kind": "ask", "author": {"type": "human", "name": "Ada Lovelace"},
+               "text": "What is this?", "created": "2026-12-02T15:01:00.000Z", "html": "<p>What is this?</p>"},
+              {"id": "m3", "who": "claude-x", "author": {"type": "llm", "provider": "Anthropic", "model": "claude-x"},
+               "text": "The **Curry-Howard** correspondence maps:\n\n- propositions to types\n- proofs to programs",
+               "created": "2026-12-02T15:01:05.000Z",
+               "html": "<p>The <strong>Curry-Howard</strong> correspondence maps:</p><ul><li>propositions to types</li><li>proofs to <a href=\"https://en.wikipedia.org/wiki/Curry%E2%80%93Howard_correspondence\">programs</a></li></ul>"}]},
+  {"id": "n-hidden", "target": {"quote": {"exact": "a function taking proofs of p"}}, "hidden?": true,
+   "thread": [{"id": "m4", "who": "Note", "kind": "comment", "author": {"type": "human"},
+               "text": "Hidden on export; click the highlight.", "created": "2026-12-02T15:02:00.000Z", "edited": "2026-12-02T15:03:00.000Z"}]},
+  {"id": "n-compact", "target": {"quote": {"exact": "product types"}}, "compact?": true,
+   "thread": [{"id": "m5", "who": "Ada Lovelace", "kind": "ask", "author": {"type": "human"},
+               "text": "And pairs?", "created": "2026-12-02T15:02:30.000Z", "html": "<p>And pairs?</p>"},
+              {"id": "m6", "who": "Note", "kind": "comment", "author": {"type": "human"},
+               "text": "Yes: a proof of p ∧ q is a pair.", "created": "2026-12-02T15:02:40.000Z",
+               "html": "<p>Yes: a proof of p ∧ q is a pair.</p>"}]},
+  {"id": "n-orphan", "target": {"quote": {"exact": "This text is not on the page"}},
+   "thread": [{"id": "m7", "who": "Note", "kind": "comment", "author": {"type": "human"},
+               "text": "An orphan.", "created": "2026-12-02T15:03:30.000Z", "html": "<p>An orphan.</p>"}]}
+ ]}
+</script>
+<script src="../ext/js/viewer/viewer.js"></script>
+</body></html>

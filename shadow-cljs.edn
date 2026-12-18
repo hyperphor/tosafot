@@ -15,6 +15,10 @@
                :output-dir "ext/js/options"
                :modules {:options {:init-fn tosafot.ext.options/init}}
                :release {:compiler-options {:infer-externs :auto :warnings {:infer-warning true}}}}
+  :viewer     {:target :browser
+               :output-dir "ext/js/viewer"
+               :modules {:viewer {:init-fn tosafot.viewer/init}}
+               :release {:compiler-options {:infer-externs :auto :warnings {:infer-warning true}}}}
   :test       {:target :node-test
                :output-to "out/test.js"
                :ns-regexp "-test$"

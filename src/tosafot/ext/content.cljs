@@ -5,108 +5,18 @@
             [tosafot.anchor :as anchor]
             [tosafot.config :as config]
             [tosafot.core :as core]
-            [tosafot.ui :as ui]))
+            [tosafot.export :as export]
+            [tosafot.page :as page]
+            [tosafot.snapshot :as page-file]
+            [tosafot.ui :as ui]
+            [tosafot.ui.base :as base]))
 
 ;; :host/:root are the shadow host and root; :bubble is the transient selection toolbar.
 ;; :notes maps id -> {:annotation :range (nil for orphans) :el (when open) :port :streaming}.
 ;; A note is saved once it has a message; empty ones exist only while open.
 (defonce state (atom {:notes {} :show-bubble? true :open-notes? true :actions core/builtin-actions}))
 
-;;; Highlights (CSS Custom Highlight API; leaves page DOM untouched).
-;;; "active" marks open notes; "saved" marks closed saved notes.
-
-(def ^:private hl-styles
-  {"tosafot"       "background-color: rgba(250, 200, 40, .38);"
-   "tosafot-saved" "background-color: rgba(250, 200, 40, .16); text-decoration: underline dotted rgba(200, 150, 0, .9);"})
-
-(defn- highlight ^js [hl-name]
-  (when (exists? js/CSS.highlights)
-    (or (.get js/CSS.highlights hl-name)
-        (let [hl (js/Highlight.)
-              style (js/document.createElement "style")]
-          (.set js/CSS.highlights hl-name hl)
-          (set! (.-textContent style) (str "::highlight(" hl-name ") { " (hl-styles hl-name) " }"))
-          (.append (or js/document.head js/document.documentElement) style)
-          hl))))
-
-(defn- highlight! [range & [saved?]]
-  (when range
-    (some-> (highlight (if saved? "tosafot" "tosafot-saved")) (.delete range))
-    (some-> (highlight (if saved? "tosafot-saved" "tosafot")) (.add range))))
-
-(defn- unhighlight! [range]
-  (when range
-    (doseq [n (keys hl-styles)] (some-> (highlight n) (.delete range)))))
-
-;;; Page text index: one string over body's text nodes, mapped back to nodes.
-
-(def ^:private skip-selector "script,style,noscript,template,textarea")
-
-(defn- text-index []
-  (let [walker (js/document.createTreeWalker
-                js/document.body js/NodeFilter.SHOW_TEXT
-                #js {"acceptNode" (fn [^js n]
-                                    (if (some-> (.-parentElement n) (.closest skip-selector))
-                                      js/NodeFilter.FILTER_REJECT
-                                      js/NodeFilter.FILTER_ACCEPT))})
-        nodes #js [] starts #js [] parts #js [] pos (volatile! 0) where (js/Map.)]
-    (loop []
-      (when-let [n (.nextNode walker)]
-        (.set where n (.-length nodes))
-        (.push nodes n)
-        (.push starts @pos)
-        (.push parts (.-data n))
-        (vswap! pos + (.. n -data -length))
-        (recur)))
-    {:nodes nodes :starts starts :where where :text (.join parts "")}))
-
-(defn- last-index
-  "Largest i with (pred (aget arr i)), assuming pred is true then false; -1 if none."
-  [^js arr pred]
-  (loop [lo 0 hi (dec (.-length arr)) best -1]
-    (if (> lo hi)
-      best
-      (let [mid (quot (+ lo hi) 2)]
-        (if (pred (aget arr mid)) (recur (inc mid) hi mid) (recur lo (dec mid) best))))))
-
-(defn- boundary->offset
-  "Offset in the index text of a DOM boundary point."
-  [{:keys [^js nodes ^js starts ^js where text]} ^js container offset]
-  (if-let [i (and (= 3 (.-nodeType container)) (.get where container))]
-    (+ (aget starts i) offset)
-    (let [r (doto (js/document.createRange) (.setStart container offset))
-          ;; nodes before the boundary point form a prefix of the array
-          i (last-index nodes #(neg? (.comparePoint r % 0)))]
-      (if (< (inc i) (.-length nodes)) (aget starts (inc i)) (count text)))))
-
-(defn- offsets->range [{:keys [^js nodes ^js starts]} start end]
-  (let [si (max 0 (last-index starts #(<= % start)))
-        ei (max 0 (last-index starts #(< % end)))]
-    (doto (js/document.createRange)
-      (.setStart (aget nodes si) (- start (aget starts si)))
-      (.setEnd (aget nodes ei) (- end (aget starts ei))))))
-
-(defn- whitespace? [c] (and c (re-matches #"\s" c)))
-
-(defn- range-target
-  "Selector for `range`, trimmed of surrounding whitespace, or nil if it has no text."
-  [idx ^js range]
-  (let [text (:text idx)
-        s0 (boundary->offset idx (.-startContainer range) (.-startOffset range))
-        e0 (boundary->offset idx (.-endContainer range) (.-endOffset range))
-        s (loop [s s0] (if (and (< s e0) (whitespace? (get text s))) (recur (inc s)) s))
-        e (loop [e e0] (if (and (> e s) (whitespace? (get text (dec e)))) (recur (dec e)) e))]
-    (when (< s e) (anchor/selector text s e))))
-
 ;;; LLM context around a range
-
-(def ^:private block-selector
-  "p,li,dd,dt,td,th,blockquote,pre,h1,h2,h3,h4,h5,h6,figcaption,section,article,main")
-
-(defn- nearest-block [^js range]
-  (let [n (.-commonAncestorContainer range)
-        el (if (= 1 (.-nodeType n)) n (.-parentElement n))]
-    (or (.closest el block-selector) el)))
 
 (defn- context-block
   "`block` widened while its text stays small."
@@ -120,7 +30,7 @@
 (defn- range-context
   "Text before and after `range` within its widened block."
   [^js range]
-  (let [ctx (context-block (nearest-block range))]
+  (let [ctx (context-block (page/nearest-block range))]
     {:before (.toString (doto (js/document.createRange)
                           (.selectNodeContents ctx)
                           (.setEnd (.-startContainer range) (.-startOffset range))))
@@ -138,7 +48,7 @@
     (when (and sel (pos? (.-rangeCount sel)) (not (.-isCollapsed sel)))
       (let [range (.cloneRange (.getRangeAt sel 0))]
         (when-not (in-host? (.-commonAncestorContainer range))
-          (when-let [target (range-target (text-index) range)]
+          (when-let [target (page/range-target (page/text-index) range)]
             {:range range :target target :text (get-in target [:quote :exact])}))))))
 
 (defn- end-pos
@@ -158,7 +68,7 @@
             style (js/document.createElement "style")]
         (set! (.. host -style -cssText)
               "all: initial; position: absolute; top: 0; left: 0; width: 0; height: 0; z-index: 2147483647;")
-        (set! (.-textContent style) ui/styles)
+        (set! (.-textContent style) base/styles)
         (.append root style)
         (.append js/document.documentElement host)
         (swap! state assoc :host host :root root)
@@ -283,7 +193,7 @@
                   (some-> el (ui/note-message! (.-message e) :error? true
                                                :action ["Open settings" open-options!])))))))
 
-(defn- export-page!
+(defn- export-pkg-page!
   "Write every saved note on this page to the page's own notebook page; report on note `id`."
   [id]
   (let [el (:el (note id))
@@ -300,6 +210,22 @@
         (.catch (fn [^js e]
                   (some-> el (ui/note-message! (.-message e) :error? true
                                                :action ["Open settings" open-options!])))))))
+
+(defn- export-page!
+  "Download this page, its notes, and the viewer that shows them as one HTML file."
+  []
+  (-> (send! {:type "viewer-source"})
+      (.then (fn [viewer-js]
+               (let [data (export/build (map :annotation (vals (:notes @state)))
+                                        {:author  (:author-name @state)
+                                         :source  {:url js/location.href :title js/document.title}
+                                         :tool    {:name "Tosafot" :url base/home-url
+                                                   :version (.-version (js/chrome.runtime.getManifest))}
+                                         :created (js/Date.)
+                                         :render  ui/render-markdown})]
+                 (page-file/download! (export/filename js/document.title)
+                                     (page-file/page-html data viewer-js)))))
+      (.catch #(js/console.error "Tosafot: exporting the page failed" %))))
 
 (defn- comment! [id text]
   (add-turn! id (core/message {:type :human} text :kind :comment))
@@ -368,61 +294,32 @@
     (some-> el .remove)
     (if (saved? id)
       (do (swap! state update-in [:notes id] dissoc :el)
-          (highlight! range true)
+          (page/highlight! range true)
           (set-hidden! id true))
-      (do (unhighlight! range)
+      (do (page/unhighlight! range)
           (swap! state update :notes dissoc id)))))
 
 (defn- delete! [id]
   (let [{:keys [el range annotation]} (note id)]
     (stop! id)
     (some-> el .remove)
-    (unhighlight! range)
+    (page/unhighlight! range)
     (swap! state update :notes dissoc id)
     (render-orphans!)
     (-> (send! {:type "ann/delete" :id (str (:annotation/id annotation))})
         (.catch #(js/console.error "Tosafot: deleting note failed" %)))))
 
-(defn- unstack
-  "Move `pos` down past open notes already at that spot."
-  [{:keys [x y] :as pos}]
-  (let [taken (set (for [{:keys [^js el]} (vals (:notes @state)) :when el]
-                     [(js/parseFloat (.. el -style -left)) (js/parseFloat (.. el -style -top))]))]
-    (assoc pos :y (first (remove #(taken [(js/Math.round x) (js/Math.round %)])
-                                 (iterate #(+ % 36) y))))))
-
-(defn- range-origin
-  "Document coords of the top left of `range`."
-  [^js range]
-  (let [r (.getBoundingClientRect range)]
-    {:x (+ (.-left r) js/window.scrollX) :y (+ (.-top r) js/window.scrollY)}))
-
 (defn- moved!
   "Remember where note `id` was dragged to, relative to its text."
   [id {:keys [x y]}]
   (when-let [range (:range (note id))]
-    (let [o (range-origin range)]
+    (let [o (page/range-origin range)]
       (update-ann! id assoc :annotation/offset {:dx (- x (:x o)) :dy (- y (:y o))})
       (persist! id))))
 
-(defn- base-position [range]
-  (if range
-    (ui/sidenote-position {:sel-rect   (.getBoundingClientRect range)
-                           :block-rect (.getBoundingClientRect (nearest-block range))
-                           :doc-width  (.. js/document -documentElement -clientWidth)
-                           :view-width js/window.innerWidth
-                           :scroll-x   js/window.scrollX
-                           :scroll-y   js/window.scrollY})
-    ;; Orphans open near the top right of the viewport.
-    {:x (+ js/window.scrollX (max 8 (- js/window.innerWidth 380)))
-     :y (+ js/window.scrollY 60)}))
-
 (defn- note-position [{:keys [range annotation]}]
-  (if-let [{:keys [dx dy]} (and range (:annotation/offset annotation))]
-    (let [o (range-origin range)
-          max-x (- (.. js/document -documentElement -scrollWidth) 368)]
-      {:x (max 0 (min (+ (:x o) dx) max-x)) :y (max 0 (+ (:y o) dy))})
-    (unstack (base-position range))))
+  (page/note-position range (:annotation/offset annotation)
+                      (for [{:keys [el]} (vals (:notes @state)) :when el] el)))
 
 (defn- save-prompt!
   "Add a prompt to the menus, saved in settings."
@@ -463,7 +360,8 @@
                                    :on-edit open-options!
                                    :on-export (when (pkg-ready?) #(export! id))
                                    :export-label (:pkg-label @state)
-                                   :on-export-page (when (pkg-ready?) #(export-page! id))
+                                   :on-export-pkg-page (when (pkg-ready?) #(export-pkg-page! id))
+                                   :on-export-page export-page!
                                    :on-copy #(js/navigator.clipboard.writeText
                                               (core/thread->markdown (:annotation (note id))))
                                    :on-share #(js/window.open
@@ -471,7 +369,7 @@
                                                "_blank" "noopener")))]
         (ui/render-thread! el (:annotation/thread annotation))
         (ui/set-saved! el (boolean (:annotation/saved? annotation)))
-        (highlight! range)
+        (page/highlight! range)
         (.append (root) el)
         (swap! state assoc-in [:notes id :el] el)))))
 
@@ -510,20 +408,20 @@
 (defn- anchor-saved!
   "Try to place saved notes that have no range yet. Returns the number still unplaced."
   []
-  (let [idx (text-index)
+  (let [idx (page/text-index)
         placed (for [[id {:keys [range annotation]}] (:notes @state)
                      :when (and (nil? range) (:annotation/saved? annotation))
                      :let [[s e] (anchor/locate (:text idx) (:annotation/target annotation))]
                      :when s]
-                 [id (offsets->range idx s e)])]
+                 [id (page/offsets->range idx s e)])]
     (doseq [[id range] (doall placed)]
       (swap! state assoc-in [:notes id :range] range)
       (if (and (:open-notes? @state) (not (get-in (note id) [:annotation :annotation/hidden?])))
         (do (open-note! id)
             ;; Notes ending in a comment open compact on load.
             (when (= :comment (:msg/kind (last (get-in (note id) [:annotation :annotation/thread]))))
-              (ui/set-compact! (:el (note id)) true)))
-        (highlight! range (not (:el (note id))))))
+              (base/set-compact! (:el (note id)) true)))
+        (page/highlight! range (not (:el (note id))))))
     (render-orphans!)
     (count (filter #(and (nil? (:range %)) (get-in % [:annotation :annotation/saved?]))
                    (vals (:notes @state))))))
@@ -565,7 +463,7 @@
                               :on-action #(open-empty-note! snap :ask %)
                               :on-edit #(do (close-toolbar!) (open-options!))))]
     (.append (root) el)
-    (ui/clamp-x! el)
+    (base/clamp-x! el)
     (swap! state assoc :bubble el)))
 
 ;;; Events
@@ -574,16 +472,11 @@
   (when-let [host (:host @state)]
     (some #(identical? host %) (.composedPath e))))
 
-(defn- caret-at [x y]
-  (if (.-caretPositionFromPoint js/document)
-    (when-let [p (.caretPositionFromPoint js/document x y)] [(.-offsetNode p) (.-offset p)])
-    (when-let [r (.caretRangeFromPoint js/document x y)] [(.-startContainer r) (.-startOffset r)])))
-
 (defn- on-click
   "Clicking a saved note's highlighted text opens it."
   [^js e]
   (when (and (not (from-host? e)) (.-isCollapsed (js/window.getSelection)))
-    (when-let [[node off] (caret-at (.-clientX e) (.-clientY e))]
+    (when-let [[node off] (page/caret-at (.-clientX e) (.-clientY e))]
       (when-let [id (->> (:notes @state)
                          (filter (fn [[_ {:keys [^js range]}]]
                                    (and range (try (.isPointInRange range node off) (catch :default _ false)))))
@@ -623,11 +516,12 @@
 
 (defn- load-prefs! []
   (-> (config/load-settings)
-      (.then #(swap! state merge (select-keys % [:show-bubble? :open-notes? :actions :pkg-folder :pkg-tag :pkg-label])))
+      (.then #(swap! state merge (select-keys % [:show-bubble? :open-notes? :actions :pkg-folder :pkg-tag :pkg-label :author-name])))
       (.catch (fn [_] nil))))
 
 (defn init []
-  (when-not (.-__tosafot js/window)
+  ;; An exported page shows its notes with its own viewer; stay out of its way.
+  (when-not (or (.-__tosafot js/window) (js/document.getElementById "tosafot-export"))
     (set! (.-__tosafot js/window) true)
     ;; Prefs first: notes opened on load are built with the configured actions.
     (.then (load-prefs!) load-saved!)
