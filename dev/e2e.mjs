@@ -11,8 +11,8 @@ const extPath = path.resolve(process.env.EXT_DIR ?? path.join(path.dirname(fileU
 const requests = [];
 let aborted = false;
 
-// Page variants for re-anchoring tests: the target paragraph shifted, its text changed,
-// or rendered late by script.
+// Page variants: for re-anchoring tests, the target paragraph shifted, its text changed, or
+// rendered late by script; and the target inside an element that scrolls, not the window.
 let variant = 'normal';
 const TARGET = '<p id="target">The Curry-Howard correspondence says that implication corresponds to function types.</p>';
 const pageHtml = () => PAGE
@@ -22,7 +22,11 @@ const pageHtml = () => PAGE
     changed: '<p id="target">The correspondence says implication is a function type.</p>',
     late: '<div id="slot"></div><script>setTimeout(() => { document.getElementById("slot").outerHTML = '
           + JSON.stringify(TARGET) + '; }, 800);</script>',
+    // Like a chat log, the element starts scrolled to its end.
+    scrolled: '<div id="scroller" style="height:300px;overflow:auto">' + FILLER + TARGET + FILLER + '</div>'
+              + '<script>scroller.scrollTop = 1e6;</script>',
   }[variant]);
+const FILLER = Array.from({ length: 30 }, (_, i) => `<p>Filler paragraph ${i}.</p>`).join('');
 
 const PAGE = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lean tutorial</title></head>
 <body style="max-width:560px;margin:40px">
@@ -591,6 +595,65 @@ try {
         await page.waitForFunction(() => (CSS.highlights.get('tosafot-saved')?.size ?? 0) === 1, { timeout: 5000 })
           .then(() => true, () => false));
   check('late-rendered text: no orphan badge left', !(await has('.orphans')));
+  variant = 'normal';
+
+  // A note follows its text when an element in the page scrolls, and hides while the text is
+  // scrolled out of that element's view.
+  variant = 'scrolled';
+  await page.goto(`${base}/page?scrolled`);
+  const toTarget = async () => {
+    await page.evaluate(() => document.querySelector('#target').scrollIntoView({ block: 'center' }));
+    await new Promise(r => setTimeout(r, 100));
+  };
+  await toTarget();
+  await openNote();
+  await submit('Scrolled', true);
+  await waitFor('.turn.comment .text', 'Scrolled');
+  const gap = () => page.evaluate(() => {
+    const n = document.querySelector('tosafot-host').shadowRoot.querySelector('.note');
+    return { dy: n.getBoundingClientRect().top - document.querySelector('#target').getBoundingClientRect().top,
+             hidden: n.style.visibility === 'hidden' };
+  });
+  const scrollBy = async dy => {
+    await page.evaluate(dy => { document.querySelector('#scroller').scrollTop += dy; }, dy);
+    await new Promise(r => setTimeout(r, 100));
+  };
+  // Unfocused, so the note is free to hide.
+  await page.evaluate(() => document.querySelector('tosafot-host').shadowRoot.activeElement?.blur());
+  const g0 = await gap();
+  await scrollBy(60);
+  const g1 = await gap();
+  check('note moves with text in a scrolled element', Math.abs(g1.dy - g0.dy) < 1 && !g1.hidden,
+        JSON.stringify({ g0, g1 }));
+  await scrollBy(2000);
+  check('note hides while its text is scrolled out of view', (await gap()).hidden);
+  await toTarget();
+  const g2 = await gap();
+  check('note comes back beside its text', Math.abs(g2.dy - g0.dy) < 1 && !g2.hidden, JSON.stringify(g2));
+  // Dragged, then reloaded with its text far above the top of the page: the note is kept on
+  // the page there, but returns to its dragged spot by the text.
+  const h = await page.evaluate(() => {
+    const r = document.querySelector('tosafot-host').shadowRoot.querySelector('.note-head').getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  await page.mouse.move(h.x, h.y);
+  await page.mouse.down();
+  await page.mouse.move(h.x, h.y + 50, { steps: 5 });
+  await page.mouse.up();
+  await new Promise(r => setTimeout(r, 300));
+  const g3 = await gap();
+  await reload();
+  await page.waitForFunction(() => document.querySelector('tosafot-host')?.shadowRoot?.querySelector('.note'));
+  const gr = await gap();
+  check('reloaded note is hidden while its text is out of view', gr.hidden,
+        JSON.stringify({ gr, top: await page.evaluate(() => document.querySelector('#scroller').scrollTop) }));
+  await toTarget();
+  const g4 = await gap();
+  check('reloaded note keeps its dragged offset', Math.abs(g4.dy - g3.dy) < 1 && !g4.hidden,
+        JSON.stringify({ g3, g4 }));
+  // Opened compact (it ends in a comment), so its close button shows only on hover.
+  await page.evaluate(() => document.querySelector('tosafot-host').shadowRoot
+    .querySelector('.note-head button.close').click());
   variant = 'normal';
 
   // Comments can be edited, and the edit is saved.

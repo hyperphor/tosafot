@@ -326,7 +326,8 @@
   (when-let [{:keys [el annotation range] :as n} (note id)]
     (if el
       (.append (root) el)
-      (let [el (ui/sidenote (assoc (note-position n)
+      (let [pos (note-position n)
+            el (ui/sidenote (assoc (dissoc pos :ideal)
                                    :quote (get-in annotation [:annotation/target :quote :exact])
                                    :on-close #(close-note! id)
                                    :on-delete #(delete! id)
@@ -352,6 +353,7 @@
         (ui/set-saved! el (boolean (:annotation/saved? annotation)))
         (page/highlight! range)
         (.append (root) el)
+        (page/track! el range (:ideal pos))
         (swap! state assoc-in [:notes id :el] el)))))
 
 (defn- reopen!
@@ -511,4 +513,5 @@
     (js/document.addEventListener "mousedown" on-mousedown true)
     (js/document.addEventListener "mouseup" on-mouseup)
     (js/document.addEventListener "click" on-click)
-    (js/document.addEventListener "keydown" on-keydown true)))
+    (js/document.addEventListener "keydown" on-keydown true)
+    (page/follow-scrolls! #(for [{:keys [el range]} (vals (:notes @state)) :when el] [el range]))))

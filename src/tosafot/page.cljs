@@ -140,12 +140,98 @@
     {:x (+ js/window.scrollX (max 8 (- js/window.innerWidth 380)))
      :y (+ js/window.scrollY 60)}))
 
+(defn- clamp
+  "`pos` moved onto the page, so a note there can be seen and dragged."
+  [{:keys [x y]}]
+  {:x (max 0 (min x (- (.. js/document -documentElement -scrollWidth) 368))) :y (max 0 y)})
+
+(defn- stale?
+  "Whether a saved offset is too far from its text to mean anything. Before notes followed text
+  in scrolling elements, a note dragged there could save an offset thousands of pixels long."
+  [{:keys [dx dy]}]
+  (or (> (js/Math.abs dx) js/window.innerWidth) (> (js/Math.abs dy) js/window.innerHeight)))
+
 (defn note-position
   "Where to open a note on `range` (nil for an orphan): at its dragged `offset` {:dx :dy} from
-  the text if it has one, else in the margin, below any of the open note elements `els` there."
+  the text if it has one, else in the margin, below any of the open note elements `els` there.
+  :ideal is where the note belongs before it's kept on the page; give it to `track!`."
   [range offset els]
-  (if-let [{:keys [dx dy]} (and range offset)]
+  (let [pos (if-let [{:keys [dx dy]} (and range offset (not (stale? offset)) offset)]
+              (let [o (range-origin range)] {:x (+ (:x o) dx) :y (+ (:y o) dy)})
+              (unstack (default-position range) els))]
+    (assoc (clamp pos) :ideal pos)))
+
+;;; Following text in scrolling elements
+;;; Notes sit in document coords, so they stay with text that moves when the window scrolls but
+;;; not when an element inside the page does. On such scrolls, put each note back at its offset
+;;; from its text, and hide it while its text is scrolled out of view. The offset is kept apart
+;;; from where the note is drawn, which `clamp` may have moved.
+
+;; el -> {:origin of its text, :off from it, :at where the note was last drawn}
+(defonce ^:private placements (js/WeakMap.))
+
+(defn- drawn-at [^js el]
+  {:x (js/parseFloat (.. el -style -left)) :y (js/parseFloat (.. el -style -top))})
+
+(defn- clipped?
+  "Whether `range` is scrolled out of view inside an element that clips it."
+  [^js range]
+  (let [r (.getBoundingClientRect range)
+        n (.-commonAncestorContainer range)]
+    (loop [^js el (if (= 1 (.-nodeType n)) n (.-parentElement n))]
+      (cond
+        (or (nil? el) (identical? el js/document.body) (identical? el js/document.documentElement)) false
+        (let [s (js/getComputedStyle el)]
+          (and (not= "visible" (.-overflowX s) (.-overflowY s))
+               (let [c (.getBoundingClientRect el)]
+                 (or (<= (.-bottom r) (.-top c)) (>= (.-top r) (.-bottom c))
+                     (<= (.-right r) (.-left c)) (>= (.-left r) (.-right c))))))
+        true
+        :else (recur (.-parentElement el))))))
+
+(defn- show-if-in-view!
+  "Hide note `el` while its text is scrolled out of view, unless it's being typed in."
+  [^js el ^js range]
+  (set! (.. el -style -visibility)
+        (if (and (clipped? range) (not (.matches el ":focus-within"))) "hidden" "")))
+
+(defn track!
+  "Note `el` has been drawn for `range`, where it belongs at `ideal` (default: where it is)."
+  [^js el ^js range & [ideal]]
+  (when (and el range)
+    (let [o (range-origin range) at (drawn-at el) p (or ideal at)]
+      (.set placements el {:origin o :off {:x (- (:x p) (:x o)) :y (- (:y p) (:y o))} :at at})
+      (show-if-in-view! el range))))
+
+(defn- follow! [^js scroller notes]
+  (doseq [[^js el ^js range] (notes)
+          :when (and el range (.contains scroller (.-commonAncestorContainer range)))]
     (let [o (range-origin range)
-          max-x (- (.. js/document -documentElement -scrollWidth) 368)]
-      {:x (max 0 (min (+ (:x o) dx) max-x)) :y (max 0 (+ (:y o) dy))})
-    (unstack (default-position range) els)))
+          cur (drawn-at el)
+          {:keys [origin off at]} (.get placements el)
+          ;; Dragged since it was last drawn: the new spot sets its offset.
+          off (if (or (nil? at) (not= cur at))
+                {:x (- (:x cur) (:x (or origin o))) :y (- (:y cur) (:y (or origin o)))}
+                off)
+          pos (clamp {:x (+ (:x o) (:x off)) :y (+ (:y o) (:y off))})]
+      (base/at el pos)
+      (.set placements el {:origin o :off off :at (drawn-at el)})
+      (show-if-in-view! el range))))
+
+(defn follow-scrolls!
+  "Keep open notes beside their text as elements in the page scroll. `notes` returns the open
+  notes as [el range] pairs."
+  [notes]
+  (let [scrollers (js/Set.)]
+    (js/document.addEventListener
+     "scroll"
+     (fn [^js e]
+       (let [t (.-target e)]
+         (when (and (instance? js/Element t) (not (identical? t js/document.documentElement)))
+           (when (zero? (.-size scrollers))
+             (js/requestAnimationFrame
+              (fn []
+                (.forEach scrollers #(follow! % notes))
+                (.clear scrollers))))
+           (.add scrollers t))))
+     #js {:capture true :passive true})))

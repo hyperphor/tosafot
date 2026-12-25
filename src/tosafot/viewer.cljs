@@ -206,6 +206,7 @@
         (page/highlight! range false (:reply? note))
         (.append (root) el)
         (base/clamp-x! el)
+        (page/track! el range (:ideal pos))
         (swap! state assoc-in [:notes id :el] el)))))
 
 (defn- empty-note? [id] (empty? (get-in @state [:notes id :note :thread])))
@@ -455,7 +456,8 @@
     (js/document.addEventListener "mouseup" on-mouseup)
     (js/document.addEventListener "click" on-click)
     (js/document.addEventListener "keydown" on-keydown true)
-    (js/window.addEventListener "beforeunload" on-beforeunload)))
+    (js/window.addEventListener "beforeunload" on-beforeunload)
+    (page/follow-scrolls! #(for [{:keys [el range]} (vals (:notes @state)) :when el] [el range]))))
 
 (defn init []
   (when-not (.-__tosafotViewer js/window)
