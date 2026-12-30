@@ -1,7 +1,9 @@
 (ns tosafot.page
   "Page text index: one string over body's text nodes, mapped back to nodes. Shared by the
   content script and the exported-page viewer."
-  (:require [tosafot.anchor :as anchor]
+  (:require [clojure.string :as str]
+            [tosafot.anchor :as anchor]
+            [tosafot.core :as core]
             [tosafot.ui.base :as base]))
 
 (def ^:private skip-selector "script,style,noscript,template,textarea")
@@ -96,6 +98,23 @@
 (defn unhighlight! [range]
   (when range
     (doseq [n (keys hl-styles)] (some-> (highlight n) (.delete range)))))
+
+;;; Permalinks: a note made on a listing page (a blog's home, say) belongs to the post it's in.
+
+(def ^:private post-selector "article, .post, .entry, .h-entry, [itemtype*=BlogPosting]")
+
+(defn permalink
+  "URL of the post around `range`, if it's another page on this site: its bookmark or heading link."
+  [^js range]
+  (let [n (.-commonAncestorContainer range)
+        el (if (= 1 (.-nodeType n)) n (.-parentElement n))
+        here (core/normalize-url js/location.href)
+        own? (fn [^js a] (let [u (core/normalize-url (.-href a))]
+                           (when (and (str/starts-with? u (str js/location.origin "/")) (not= u here)) u)))]
+    (when-let [post (some-> el (.closest post-selector))]
+      (some #(some own? (array-seq (.querySelectorAll post %)))
+            ["a[rel~=bookmark][href]"
+             ":is(h1, h2, h3, .entry-title, .post-title) a[href]"]))))
 
 ;;; Geometry
 

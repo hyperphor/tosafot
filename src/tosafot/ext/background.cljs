@@ -45,8 +45,11 @@
   "Promise of the reply to an annotation storage message, or nil if `msg` isn't one."
   [{:keys [type url annotation annotations id title]}]
   (case type
-    "ann/list"   (.then (tm/find "annotation" {:attrs {:annotation/url url}})
-                        #(->js (mapv :obj %)))
+    ;; Notes made on this page, and notes made elsewhere in the post this page is.
+    "ann/list"   (.then (js/Promise.all #js [(tm/find "annotation" {:attrs {:annotation/url url}})
+                                             (tm/find "annotation" {:attrs {:annotation/permalink url}})])
+                        (fn [[mine elsewhere]]
+                          (->js (vec (vals (into {} (map (juxt :uri :obj)) (concat elsewhere mine)))))))
     "ann/put"    (.then (tm/put (core/annotation-uri (:annotation/id annotation)) annotation)
                         (constantly true))
     "ann/delete" (tm/delete (core/annotation-uri id))

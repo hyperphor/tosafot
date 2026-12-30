@@ -38,10 +38,26 @@ function sse(res, type, data) {
   res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
 }
 
+// A blog whose home page shows a post (with a heading link to it) until the post scrolls off,
+// and a page that links to the post; for notes that end up on the wrong page.
+let blogMoved = false, linkGone = false;
+const doc = (title, body) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title></head>
+<body style="max-width:560px;margin:40px">${body}</body></html>`;
+const routes = {
+  '/blog': () => doc('Blog', blogMoved
+    ? '<article><h2><a href="/post/other">Newer post</a></h2><p>Something newer.</p></article>'
+    : `<article><h2><a href="/post/ch">Curry-Howard</a></h2>${TARGET}</article>`),
+  '/post/ch': () => doc('Curry-Howard post', `<article><h1>Curry-Howard</h1>${TARGET}<p>More.</p></article>`),
+  '/post/other': () => doc('Newer post', '<p>Something newer.</p>'),
+  '/links': () => doc('Links', '<p><a href="/post/other">Newer</a> and <a href="/post/ch">the post</a></p>'
+    + (linkGone ? '<p id="target">Nothing to see here any more.</p>' : TARGET)),
+};
+
 const server = http.createServer((req, res) => {
   if (req.method === 'GET') {
     res.writeHead(200, { 'content-type': 'text/html' });
-    return res.end(pageHtml());
+    const route = routes[new URL(req.url, 'http://x').pathname];
+    return res.end(route ? route() : pageHtml());
   }
   let body = '';
   req.on('data', d => (body += d));
@@ -563,10 +579,20 @@ try {
   variant = 'changed';
   await reload();
   check('note whose text is gone is listed as an orphan',
-        await waitFor('.orphans .badge', "1 Tosafot note couldn't be placed", 5000).then(() => true, () => false));
+        await waitFor('.orphans .badge', '1 note not found on this page', 5000).then(() => true, () => false));
   check('orphan is not highlighted', (await savedSize()) === 0);
   await (await $('.orphans .badge')).click();
   if (process.env.SHOT_ORPHANS) await page.screenshot({ path: process.env.SHOT_ORPHANS });
+  check('the orphan row offers open, move, find, and delete',
+        JSON.stringify(await page.evaluate(() => [...document.querySelector('tosafot-host').shadowRoot
+          .querySelectorAll('.orphans li .row-actions button')].map(b => b.className)))
+          === '["open","move","find","delete"]');
+  // Pages that keep changing re-run anchoring; the open list must stay open.
+  await page.evaluate(() => document.body.append(Object.assign(document.createElement('p'), { textContent: 'tick' })));
+  await new Promise(r => setTimeout(r, 700));
+  check('orphan list stays open while the page changes',
+        await page.evaluate(() => document.querySelector('tosafot-host').shadowRoot
+          .querySelector('.orphans ul').style.display !== 'none'));
   await (await $('.orphans li')).click();
   await waitFor('.note', null, 3000);
   check('orphan opens with its thread', (await turns()).length === 4);
@@ -576,6 +602,86 @@ try {
   await reload();
   await new Promise(r => setTimeout(r, 800));
   check('deleted note stays gone after reload', (await savedSize()) === 0 && !(await has('.orphans')));
+
+  // A note made on a blog's home page remembers its post; once the post scrolls off the home
+  // page, the orphan offers it, and visiting the post moves the note there.
+  const orphanRows = () => page.evaluate(() => [...(document.querySelector('tosafot-host').shadowRoot
+    .querySelectorAll('.orphans li') || [])].map(li => ({
+      text: li.textContent,
+      suggest: [...li.querySelectorAll('.suggest button')].map(b => b.title),
+    })));
+  const notesOpen = () => page.evaluate(() =>
+    document.querySelector('tosafot-host')?.shadowRoot?.querySelectorAll('.note').length ?? 0);
+  await page.goto(`${base}/blog`);
+  await openNote();
+  await submit('Blog thought', true);
+  await waitFor('.turn.comment .text', 'Blog thought');
+  await closeNote();
+  blogMoved = true;
+  await reload();
+  await waitFor('.orphans .badge', '1 note', 5000);
+  let rows = await orphanRows();
+  check('a note made in a post on a listing page suggests the post',
+        rows.length === 1 && rows[0].suggest[0] === `${base}/post/ch`, JSON.stringify(rows));
+  await page.goto(`${base}/post/ch`);
+  await page.waitForFunction(() => (CSS.highlights.get('tosafot-saved')?.size ?? 0) === 1, { timeout: 5000 })
+    .catch(() => {});
+  check('visiting the post shows the note there', (await savedSize()) === 1 && !(await has('.orphans')));
+  await new Promise(r => setTimeout(r, 300));
+  await page.goto(`${base}/blog`);
+  await new Promise(r => setTimeout(r, 800));
+  check('the note moved to the post: no orphan left on the listing', !(await has('.orphans')));
+  blogMoved = false;
+  await reload();
+  await new Promise(r => setTimeout(r, 800));
+  check('a moved note no longer shows on its old page', (await savedSize()) === 0);
+
+  // Find its page: an orphan with no post looks for its text on the pages this one links to.
+  await page.goto(`${base}/links?a`);
+  await openNote();
+  await submit('Linked thought', true);
+  await waitFor('.turn.comment .text', 'Linked thought');
+  await closeNote();
+  await page.goto(`${base}/links?b`);
+  await openNote();
+  await submit('Typed-move thought', true);
+  await waitFor('.turn.comment .text', 'Typed-move thought');
+  await closeNote();
+  linkGone = true;
+  await page.goto(`${base}/links?a`);
+  await waitFor('.orphans .badge', '1 note', 5000);
+  await (await $('.orphans .badge')).click();
+  check('no suggestion before searching', (await orphanRows())[0]?.suggest.length === 0);
+  await (await $('.orphans li .find')).click();
+  await waitFor('.orphans li .suggest button', 'Move to Curry-Howard post', 5000).catch(() => {});
+  rows = await orphanRows();
+  check('Find its page offers the linked page that has the text',
+        rows[0]?.suggest.length === 1 && rows[0].suggest[0] === `${base}/post/ch`, JSON.stringify(rows));
+  if (process.env.SHOT_ORPHANS) await page.screenshot({ path: process.env.SHOT_ORPHANS.replace(/\.png$/, '-find.png') });
+  await (await $('.orphans li .suggest button')).click();
+  check('moving the note takes it off this page', !(await has('.orphans')));
+
+  // Move… with a typed address; a bad one is refused.
+  await page.goto(`${base}/links?b`);
+  await waitFor('.orphans .badge', '1 note', 5000);
+  await (await $('.orphans .badge')).click();
+  await (await $('.orphans li .move')).click();
+  await page.keyboard.type('not a url');
+  await page.keyboard.press('Enter');
+  check('a bad address is refused', await waitFor('.orphans .move-form .err', 'https://', 2000).then(() => true, () => false));
+  await page.evaluate(() => { document.querySelector('tosafot-host').shadowRoot.querySelector('.orphans .move-form input').value = ''; });
+  await page.keyboard.type(`${base}/post/ch`);
+  await page.keyboard.press('Enter');
+  check('moving by address takes it off this page', !(await has('.orphans')));
+  linkGone = false;
+  await page.goto(`${base}/post/ch`);
+  await page.waitForFunction(() => document.querySelector('tosafot-host')?.shadowRoot
+    ?.querySelectorAll('.note').length === 2, { timeout: 5000 }).catch(() => {});
+  // The blog note was closed before it moved, so it stays closed; moved orphans open.
+  check('moved notes show on their new page', (await notesOpen()) === 2 && (await savedSize()) === 1,
+        JSON.stringify([await notesOpen(), await savedSize()]));
+  await page.evaluate(() => document.querySelector('tosafot-host').shadowRoot
+    .querySelectorAll('.note-head button.delete').forEach(b => b.click()));
 
   // Comments save automatically; notes still anchor when the page renders their text late
   await page.goto(`${base}/page?late`);

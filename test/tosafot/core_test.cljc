@@ -11,6 +11,19 @@
                               (core/new-annotation {:target {:exact "x"}})
                               msgs)))
 
+(deftest page-url-test
+  (is (= "https://x.org/a?b" (core/page-url "  https://x.org/a?b#c ")))
+  (is (= "file:///tmp/a.html" (core/page-url "file:///tmp/a.html")))
+  (is (nil? (core/page-url "x.org/a")))
+  (is (nil? (core/page-url "javascript:alert(1)")))
+  (is (nil? (core/page-url "https://"))))
+
+(deftest quote-in-test
+  (let [ann {:annotation/target {:quote {:exact "two\n  three"}}}]
+    (is (core/quote-in? ann "one two three four"))
+    (is (not (core/quote-in? ann "one two four")))
+    (is (not (core/quote-in? {:annotation/target {:quote {:exact " "}}} "anything")))))
+
 (deftest thread-test
   (let [ann (-> (core/new-annotation {:url "u" :title "t" :target {:exact "x"}})
                 (core/add-message (core/message {:type :human} "q" :kind :ask))
