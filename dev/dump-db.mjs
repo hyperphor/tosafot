@@ -16,6 +16,8 @@ const outDb = path.resolve(process.argv[2] ?? path.join(here, '../out/tosafot.db
 const profile = process.env.PROFILE_DIR
   ?? path.join(os.homedir(), 'Library/Application Support/BraveSoftware/Brave-Browser/Default');
 const DB_NAME = 'snapdragon';
+// Where the browser loads the extension from, if not ext/ (env INSTALLED_EXT_PATH).
+const installedPath = process.env.INSTALLED_EXT_PATH ?? extPath;
 
 // The profile's extension ID for ext/, from its Secure Preferences / Preferences.
 function profileExtId() {
@@ -23,7 +25,7 @@ function profileExtId() {
     const p = path.join(profile, f);
     if (!fs.existsSync(p)) continue;
     const settings = JSON.parse(fs.readFileSync(p, 'utf8')).extensions?.settings ?? {};
-    for (const [id, v] of Object.entries(settings)) if (v.path === extPath) return id;
+    for (const [id, v] of Object.entries(settings)) if (v.path === installedPath) return id;
   }
   throw new Error(`ext/ is not loaded in ${profile}`);
 }
@@ -33,7 +35,7 @@ const src = path.join(profile, 'IndexedDB', idbDir(profileExtId()));
 if (!fs.existsSync(src)) throw new Error(`No IndexedDB at ${src}`);
 
 const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tosafot-dump-'));
-const launch = () => puppeteer.launch({ headless: true, userDataDir, enableExtensions: [extPath], args: ['--no-first-run'] });
+const launch = () => puppeteer.launch({ headless: true, userDataDir, enableExtensions: [installedPath], args: ['--no-first-run'] });
 const worker = async b => (await b.waitForTarget(t => t.type() === 'service_worker')).worker();
 
 try {
