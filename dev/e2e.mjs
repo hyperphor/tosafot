@@ -40,14 +40,18 @@ function sse(res, type, data) {
 
 // A blog whose home page shows a post (with a heading link to it) until the post scrolls off,
 // and a page that links to the post; for notes that end up on the wrong page.
-let blogMoved = false, linkGone = false;
+let blogMoved = false, linkGone = false, postGone = false;
 const doc = (title, body) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title></head>
 <body style="max-width:560px;margin:40px">${body}</body></html>`;
 const routes = {
   '/blog': () => doc('Blog', blogMoved
     ? '<article><h2><a href="/post/other">Newer post</a></h2><p>Something newer.</p></article>'
     : `<article><h2><a href="/post/ch">Curry-Howard</a></h2>${TARGET}</article>`),
-  '/post/ch': () => doc('Curry-Howard post', `<article><h1>Curry-Howard</h1>${TARGET}<p>More.</p></article>`),
+  '/post/ch': () => doc('Curry-Howard post', `<article><h1>Curry-Howard</h1>${
+    postGone ? '<p id="target">Rewritten entirely.</p>' : TARGET}<p>More.</p></article>`),
+  // A post with an unlinked title and a related-post link, whose page has the same phrase.
+  '/post/rel': () => doc('Unlinked post', `<article><h1>Unlinked</h1>${TARGET}<h3><a href="/post/related">Related</a></h3></article>`),
+  '/post/related': () => doc('Related', '<article><h1>Related</h1><p>Elsewhere, Curry-Howard correspondence comes up too.</p></article>'),
   '/post/other': () => doc('Newer post', '<p>Something newer.</p>'),
   '/links': () => doc('Links', '<p><a href="/post/other">Newer</a> and <a href="/post/ch">the post</a></p>'
     + (linkGone ? '<p id="target">Nothing to see here any more.</p>' : TARGET)),
@@ -683,6 +687,37 @@ try {
   await page.evaluate(() => document.querySelector('tosafot-host').shadowRoot
     .querySelectorAll('.note-head button.delete').forEach(b => b.click()));
 
+  // The moved blog note no longer points at a post: if its text goes, it suggests nothing.
+  postGone = true;
+  await reload();
+  await waitFor('.orphans .badge', '1 note', 5000);
+  rows = await orphanRows();
+  check('a moved note whose text goes suggests no page', rows.length === 1 && rows[0].suggest.length === 0,
+        JSON.stringify(rows));
+  await (await $('.orphans .badge')).click();
+  await (await $('.orphans li .delete')).click();
+  await (await $('.orphans li .delete')).click();
+  check('an orphan can be deleted from the list', !(await has('.orphans')));
+  postGone = false;
+
+  // A post's own page: its unlinked title gives no permalink, so a related post's page that
+  // happens to share the phrase doesn't take the note.
+  await page.goto(`${base}/post/rel`);
+  await openNote();
+  await submit('Rel thought', true);
+  await waitFor('.turn.comment .text', 'Rel thought');
+  await closeNote();
+  await page.goto(`${base}/post/related`);
+  await new Promise(r => setTimeout(r, 800));
+  check('a related post does not take the note', (await savedSize()) === 0 && (await notesOpen()) === 0);
+  await page.goto(`${base}/post/rel`);
+  await page.waitForFunction(() => (CSS.highlights.get('tosafot-saved')?.size ?? 0) === 1, { timeout: 5000 })
+    .catch(() => {});
+  check('the note stays on its post', (await savedSize()) === 1);
+  await clickTarget();
+  await waitFor('.note', null, 3000);
+  await (await $('.note-head button.delete')).click();
+
   // Comments save automatically; notes still anchor when the page renders their text late
   await page.goto(`${base}/page?late`);
   await openNote();
@@ -865,6 +900,8 @@ try {
   { timeout: 10000 });
   await dragNote(page, 'Curry-Howard', -100, 60);
   await new Promise(r => setTimeout(r, 300));
+  // The page changes its URL after load; its notes must still export.
+  await page.evaluate(() => history.replaceState(null, '', location.pathname + '?after-load'));
   // A script the page ran; the export must not carry it.
   await page.evaluate(() => document.body.append(
     Object.assign(document.createElement('script'), { textContent: 'window.__pageScriptRan = true;' })));

@@ -26,3 +26,10 @@
       (is (nil? (a/locate "The dog sat." second-cat))))
     (testing "empty quote: nil"
       (is (nil? (a/locate text {:quote {:exact ""}}))))))
+
+(deftest context-ok-test
+  (let [sel {:quote {:exact "fox" :prefix "the quick brown " :suffix " jumps over"}}]
+    (is (a/context-ok? "a quick brown fox leaps" sel [14 17]))
+    (is (a/context-ok? "my fox jumps over it" sel [3 6]))
+    (is (not (a/context-ok? "my fox ran off" sel [3 6])))
+    (is (a/context-ok? "fox" {:quote {:exact "fox" :prefix "" :suffix ""}} [0 3]))))

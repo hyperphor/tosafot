@@ -104,17 +104,20 @@
 (def ^:private post-selector "article, .post, .entry, .h-entry, [itemtype*=BlogPosting]")
 
 (defn permalink
-  "URL of the post around `range`, if it's another page on this site: its bookmark or heading link."
+  "URL of the post around `range`, if it's another page on this site: the link in the post's
+  first heading, or with no heading, its bookmark link."
   [^js range]
   (let [n (.-commonAncestorContainer range)
         el (if (= 1 (.-nodeType n)) n (.-parentElement n))
-        here (core/normalize-url js/location.href)
-        own? (fn [^js a] (let [u (core/normalize-url (.-href a))]
-                           (when (and (str/starts-with? u (str js/location.origin "/")) (not= u here)) u)))]
+        here (core/normalize-url js/location.href)]
     (when-let [post (some-> el (.closest post-selector))]
-      (some #(some own? (array-seq (.querySelectorAll post %)))
-            ["a[rel~=bookmark][href]"
-             ":is(h1, h2, h3, .entry-title, .post-title) a[href]"]))))
+      (let [heading (.querySelector post "h1, h2, h3, .entry-title, .post-title")
+            ^js a (if heading
+                    (.querySelector heading "a[href]")
+                    (.querySelector post "a[rel~=bookmark][href]"))
+            u (some-> a .-href core/normalize-url)]
+        (when (and u (str/starts-with? u (str js/location.origin "/")) (not= u here))
+          u)))))
 
 ;;; Geometry
 

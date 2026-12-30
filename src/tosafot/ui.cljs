@@ -384,7 +384,7 @@
         (for [{:keys [url title]} suggestions]
           [:div {:class "suggest"}
            (row-button "move-to" (str "Move to " (short-quote (or (not-empty title) url) 50)) url
-                       #(on-move id url))])
+                       #(on-move id url title))])
         [:div {:class "row-actions"}
          (row-button "open" "Open" "Show this note" #(on-open id))
          (row-button "move" "Move…" "Move this note to the page it belongs on"
