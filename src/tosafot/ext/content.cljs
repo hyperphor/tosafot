@@ -227,6 +227,14 @@
                                      (page-file/page-html data viewer-js)))))
       (.catch #(js/console.error "Tosafot: exporting the page failed" %))))
 
+(defn- copy-all!
+  "Copy every saved note on this page to the clipboard as Markdown."
+  []
+  (js/navigator.clipboard.writeText
+   (core/page->markdown (keep #(when (get-in % [:annotation :annotation/saved?]) (:annotation %))
+                              (vals (:notes @state)))
+                        {:title js/document.title :url (core/normalize-url js/location.href)})))
+
 (defn- comment! [id text]
   (add-turn! id (core/message {:type :human} text :kind :comment))
   (persist! id))
@@ -364,6 +372,7 @@
                                    :on-export-page export-page!
                                    :on-copy #(js/navigator.clipboard.writeText
                                               (core/thread->markdown (:annotation (note id))))
+                                   :on-copy-all copy-all!
                                    :on-share #(js/window.open
                                                (core/share-url % (core/share-text (:annotation (note id)) %))
                                                "_blank" "noopener")))]

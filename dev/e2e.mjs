@@ -230,6 +230,13 @@ try {
   check('share menu closes after a pick', await page.evaluate(() => document.querySelector('tosafot-host')
     .shadowRoot.querySelector('.share .menu').style.display === 'none'));
 
+  await (await $('.note-head .share-btn')).click();
+  await (await $('.share .menu .copy-all')).click();
+  const clipAll = await page.evaluate(() => navigator.clipboard.readText());
+  check('copy all exports the page link and every note as Markdown',
+        clipAll.startsWith(`# [Lean tutorial](${base}/page)\n\n---\n\n> Curry-Howard correspondence`) &&
+        clipAll.includes('**Note:** I think'), clipAll);
+
   // Post to Bluesky opens its compose page with the quote, note, and page link
   await (await $('.note-head .share-btn')).click();
   if (process.env.SHOT_SHARE) await page.screenshot({ path: process.env.SHOT_SHARE });
@@ -655,6 +662,9 @@ try {
   check('export menu item uses the configured name',
         (await page.evaluate(() => document.querySelector('tosafot-host').shadowRoot
           .querySelector('.share .menu .export')?.textContent)) === 'Into my notes');
+  check('page export item says it goes to Logseq',
+        (await page.evaluate(() => document.querySelector('tosafot-host').shadowRoot
+          .querySelector('.share .menu .export-pkg-page')?.textContent)) === 'All notes to a Logseq page');
   const journal = () => sw.evaluate(async () => {
     const j = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('graph'))
       .getDirectoryHandle('journals');

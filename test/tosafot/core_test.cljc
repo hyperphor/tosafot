@@ -86,6 +86,19 @@
                                  (core/message {:type :human} "Hm." :kind :comment)]})]
     (is (= "> the text\n\n**Q:** Why?\n\n**m:** Because.\n\n**Note:** Hm." md))))
 
+(deftest page->markdown-test
+  (let [note (fn [q start text]
+               {:annotation/target {:quote {:exact q} :pos {:start start}}
+                :annotation/thread [(core/message {:type :human} text :kind :comment)]})
+        md (core/page->markdown [(note "b" 20 "Second.")
+                                 {:annotation/target {:quote {:exact "empty"}} :annotation/thread []}
+                                 (note "a" 5 "First.")]
+                                {:title "A [page]" :url "https://x.org/a"})]
+    (is (= (str "# [A page](https://x.org/a)\n\n---\n\n"
+                "> a\n\n**Note:** First.\n\n---\n\n"
+                "> b\n\n**Note:** Second.")
+           md))))
+
 (deftest share-test
   (let [ann {:annotation/url "https://x.org/a" :annotation/title "Page"
              :annotation/target {:quote {:exact "one two"}}

@@ -92,34 +92,29 @@
     svg))
 
 (defn- share-menu
-  "Share button with a menu: Copy Markdown, the notebook exports (if `on-export`, named
-  `export-label`; `on-export-pkg-page` puts all the page's notes on a notebook page),
-  Export page (`on-export-page`), then (on-share service) for each share-services key."
-  [on-copy on-share on-export export-label on-export-pkg-page on-export-page]
+  "Share button and menu: copy this note or all of the page's notes as Markdown, the notebook
+  exports (when `on-export`), Export page with notes, then a Post item per share service."
+  [{:keys [on-copy on-copy-all on-share on-export export-label on-export-pkg-page on-export-page]}]
   (let [menu (h [:div {:class "menu" :style "display:none"}])
         show! #(set! (.. menu -style -display) (if % "" "none"))
-        pick (fn [f] (fn [] (show! false) (f)))]
-    (.append menu
-             (h [:button {:class "item" :title "Copy thread as Markdown" :on-click (pick on-copy)}
-                 (icon :copy) "Copy Markdown"]))
+        pick (fn [f] (fn [] (show! false) (f)))
+        item (fn [cls icon-k label title f]
+               (.append menu (h [:button {:class (str "item " cls) :title title :on-click (pick f)}
+                                 (icon icon-k) label])))]
+    (item "copy" :copy "Copy Markdown" "Copy this note as Markdown" on-copy)
+    (item "copy-all" :copy "Copy Markdown, all notes" "Copy every note on this page as Markdown" on-copy-all)
     (when on-export
-      (.append menu (h [:button {:class "item export" :title "Add this note to your notebook's latest note"
-                                 :on-click (pick on-export)}
-                        (icon :notebook) export-label]))
+      (.append menu (h [:hr]))
+      (item "export" :notebook export-label "Add this note to your notebook's latest note" on-export)
       (when on-export-pkg-page
-        (.append menu (h [:button {:class "item export-pkg-page"
-                                   :title "Put every note on this web page on its own notebook page"
-                                   :on-click (pick on-export-pkg-page)}
-                          (icon :notebook) "All notes on this page"]))))
-    (.append menu (h [:button {:class "item export-page"
-                               :title "Save this page and its notes as an HTML file anyone can open"
-                               :on-click (pick on-export-page)}
-                      (icon :page) "Export page with notes"]))
+        (item "export-pkg-page" :notebook "All notes to a Logseq page"
+              "Put every note on this web page on a Logseq page of its own" on-export-pkg-page)))
+    (.append menu (h [:hr]))
+    (item "export-page" :page "Export page with notes"
+          "Save this page and its notes as an HTML file anyone can open" on-export-page)
     (.append menu (h [:hr]))
     (doseq [[k {:keys [label]}] core/share-services]
-      (.append menu (h [:button {:class "item" :title (str "Open a " label " post with this note")
-                                 :on-click (pick #(on-share k))}
-                        (icon k) (str "Post to " label "…")])))
+      (item "post" k (str "Post to " label "…") (str "Open a " label " post with this note") #(on-share k)))
     (h [:span {:class "share"}
         [:button {:class "share-btn" :title "Copy or post this note"
                   :on-click #(show! (= "none" (.. menu -style -display)))}
@@ -173,7 +168,7 @@
 (defn sidenote
   "Ephemeral note holding a thread, with a composer for follow-ups and comments.
   Submitting clears the composer; asking is refused (text kept) while an answer streams."
-  [{:keys [quote on-close on-copy on-share on-export export-label on-export-pkg-page on-export-page on-ask on-comment on-stop on-delete
+  [{:keys [quote on-close on-ask on-comment on-stop on-delete
            actions on-save-prompt on-edit on-edit-comment on-move mode prefill width] :as pos}]
   (let [comment-first (atom (= mode :comment))
         pending (atom prefill)   ; the prompt last picked, for its instructions
@@ -192,7 +187,7 @@
         el (h [:div {:class "sd note"}
                [:div {:class "note-head"}
                 (home-link (logo 14) [:span {:class "title"} "Tosafot"])
-                (share-menu on-copy on-share on-export export-label on-export-pkg-page on-export-page)
+                (share-menu pos)
                 [:button {:class "delete" :title "Delete this note" :on-click on-delete
                           :style "display:none"} "Delete"]
                 [:button {:class "close" :title "Close" :on-click on-close} "×"]]

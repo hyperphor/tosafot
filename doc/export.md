@@ -1,18 +1,23 @@
 # Getting notes out of Tosafot
 
-Notes live in the extension, on your computer. There are five ways to take them elsewhere, all from the **Share** menu in a note's header:
+Notes live in the extension, on your computer. There are six ways to take them elsewhere, all from the **Share** menu in a note's header:
 
 | | What you get | Who can read it |
 |---|---|---|
 | [Copy as Markdown](#copy-as-markdown) | One note's thread on the clipboard | Wherever you paste it |
+| [Copy Markdown, all notes](#copy-markdown-all-notes) | Every note on the page, on the clipboard | Wherever you paste it |
 | [Post to X, Bluesky, or Mastodon](#post-to-social-media) | A draft post with the quote and link | Your followers, once you post it |
 | [Export to notebook](#export-to-notebook) | One note as a block in Obsidian, Logseq, etc. | You |
-| [All notes on this page](#all-notes-on-this-page) | Every note on the page, on a Logseq page of its own | You |
+| [All notes to a Logseq page](#all-notes-to-a-logseq-page) | Every note on the page, on a Logseq page of its own | You |
 | [Export page with notes](#export-page-with-notes) | The whole page and all its notes, as one HTML file | Anyone you send it to, without Tosafot, and they can [reply](#replies) |
 
 ## Copy as Markdown
 
 Copies the note as Markdown: the quoted passage as a blockquote, then each turn of the thread. Your questions are marked **Q:**, your comments **Note:**, and answers are labeled with the model that wrote them. Failed or empty answers are left out, and so are the hidden instructions that some prompts send to the model.
+
+## Copy Markdown, all notes
+
+Copies every saved note on the current page, in page order: a heading linking to the page, then each note as **Copy Markdown** would give it, separated by horizontal rules. It needs no setup.
 
 ## Post to social media
 
@@ -46,7 +51,7 @@ Answers are split into blocks the way Logseq expects: paragraphs, headings, code
 
 **Permissions**: Chrome may ask you to allow access to the folder again after a restart; the settings page has a button for that. Brave turns off the folder picker by default: open `brave://flags/#file-system-access-api`, set "File System Access API" to **Enabled**, and relaunch.
 
-## All notes on this page
+## All notes to a Logseq page
 
 Next to the notebook export in the Share menu, and set up the same way, but it needs a Logseq graph folder. It puts every saved note on the current web page on a notebook page named `tosafot/<page title>` (the tag, then the title), with the page's address as its `url::` property. Each note is a block holding the quote, with the thread under it.
 

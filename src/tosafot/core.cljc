@@ -171,6 +171,17 @@
                       (str "**" (if (= :comment (:msg/kind m)) "Note" "Q") ":** " (:msg/text m))
                       (str "**" (get-in m [:msg/author :model] "LLM") ":** " (:msg/text m)))))))
 
+(defn page->markdown
+  "All of a page's notes as Markdown: a link to the page, then each note's thread in page order."
+  [anns {:keys [title url]}]
+  (let [label (str/trim (str/replace (or (not-empty title) url "") #"[\[\]]" ""))
+        notes (->> anns
+                   (filter #(some usable? (:annotation/thread %)))
+                   (sort-by #(get-in % [:annotation/target :pos :start] 0)))]
+    (str/join "\n\n---\n\n"
+              (cons (str "# [" label "](" url ")")
+                    (map thread->markdown notes)))))
+
 ;;; Sharing to social media via each service's compose page; no accounts or config.
 
 (def share-services

@@ -18,7 +18,7 @@
 .toolbar .item:hover, .toolbar .item.open { background: #f0ecff; }
 .toolbar .more { color: #777; padding: 5px 7px; }
 .toolbar .sep { width: 1px; align-self: stretch; background: #e4e4ea; margin: 3px 2px; }
-.menu { position: absolute; top: calc(100% + 4px); right: 0; min-width: 150px; padding: 4px;
+.menu { position: absolute; z-index: 2; top: calc(100% + 4px); right: 0; min-width: 150px; padding: 4px;
         background: inherit; border: 1px solid #d8d8de; border-radius: 8px;
         box-shadow: 0 4px 18px rgba(0,0,0,.14); font-weight: normal; }
 .menu .item { display: block; padding: 7px 9px; }
@@ -90,7 +90,7 @@ a.home:hover .title { text-decoration: underline; }
 .turn:hover .copy-turn { opacity: 1; }
 .composer textarea { min-height: 2.4em; }
 .share { position: relative; }
-.share .menu { min-width: 170px; background: #fff; color: #1d1d1f; cursor: default; }
+.share .menu { min-width: 170px; white-space: nowrap; background: #fff; color: #1d1d1f; cursor: default; }
 .menu button.item { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left;
                     border: none; background: none;
                     border-radius: 5px; font-size: 13px; }
