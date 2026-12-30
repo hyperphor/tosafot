@@ -353,7 +353,7 @@ try {
   const menuItems = await texts('.toolbar .menu .item');
   check('⋯ menu lists every enabled prompt (stored first, new built-ins appended), not "off" ones',
         menuItems[0] === 'Explain' && menuItems[1] === 'Mine' && menuItems.includes('Define')
-        && !menuItems.includes('Argue') && menuItems.at(-1) === 'Edit prompts…', JSON.stringify(menuItems));
+        && !menuItems.includes('Argue') && menuItems.at(-2) === 'Edit prompts…' && menuItems.at(-1) === 'All my notes…', JSON.stringify(menuItems));
   await (await $('.toolbar .menu .item.action:nth-child(2)')).click();
   await waitFor('.note');
   const ta = () => page.evaluate(() => document.querySelector('tosafot-host').shadowRoot
@@ -914,6 +914,52 @@ try {
   fs.rmSync(dlDir, { recursive: true, force: true });
   await page.evaluate(() => document.querySelector('tosafot-host').shadowRoot
     .querySelectorAll('.note-head button.close').forEach(b => b.click()));
+
+  // Notes index: the toolbar's ⋯ menu opens it; it lists, searches, and deletes saved notes.
+  await select();
+  await waitFor('.toolbar');
+  await (await $('.toolbar .more')).click();
+  const [idxTarget] = await Promise.all([
+    browser.waitForTarget(t => t.url().endsWith('/notes.html'), { timeout: 5000 }).catch(() => null),
+    (await $('.toolbar .menu .index')).click(),
+  ]);
+  check('toolbar menu opens the notes index', !!idxTarget);
+  if (idxTarget) await (await idxTarget.page())?.close();
+  const idx = await browser.newPage();
+  await idx.goto(`chrome-extension://${extId}/notes.html`);
+  await idx.waitForSelector('.page');
+  if (process.env.SHOT_INDEX) {
+    await idx.click('li.note summary');
+    await idx.screenshot({ path: process.env.SHOT_INDEX, fullPage: true });
+    await idx.click('li.note summary');
+  }
+  const idxState = () => idx.evaluate(() => ({
+    pages: document.querySelectorAll('.page').length,
+    notes: document.querySelectorAll('li.note').length,
+    count: document.querySelector('#count').textContent,
+    sites: [...document.querySelectorAll('#site option')].map(o => o.value),
+  }));
+  let is = await idxState();
+  check('notes index groups saved notes by page', is.pages >= 2 && is.notes >= 2, JSON.stringify(is));
+  check('notes index offers a site filter', is.sites.includes('127.0.0.1'), JSON.stringify(is.sites));
+  await idx.type('#q', 'third thought');
+  is = await idxState();
+  check('notes index search narrows to the matching note', is.notes === 1, JSON.stringify(is));
+  const goHref = await idx.$eval('li.note a', a => a.href);
+  check('a note links to its passage with a text fragment', goHref.includes('#:~:text=Curry%2DHoward'), goHref);
+  await idx.click('li.note summary');
+  check('opening a note shows its thread',
+        await idx.$eval('li.note .thread', t => t.textContent.includes('Third thought')));
+  const nBefore = (await idx.evaluate(() => document.querySelector('#count').textContent)).split(' of ')[1];
+  await idx.click('li.note .delete');
+  check('delete asks for a second click', (await idx.$eval('li.note .delete', b => b.textContent)) === 'Really delete?');
+  await idx.click('li.note .delete');
+  await idx.waitForFunction(() => document.querySelectorAll('li.note').length === 0);
+  await idx.reload();
+  await idx.waitForSelector('.page');
+  const nAfter = (await idx.evaluate(() => document.querySelector('#count').textContent)).split(' of ')[1];
+  check('deleted note is gone from the store', parseInt(nAfter) === parseInt(nBefore) - 1, `${nBefore} -> ${nAfter}`);
+  await idx.close();
 
   // Missing key -> settings prompt
   await setProvider('');

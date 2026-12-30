@@ -15,6 +15,10 @@
                :output-dir "ext/js/options"
                :modules {:options {:init-fn tosafot.ext.options/init}}
                :release {:compiler-options {:infer-externs :auto :warnings {:infer-warning true}}}}
+  :notes      {:target :browser
+               :output-dir "ext/js/notes"
+               :modules {:notes {:init-fn tosafot.ext.notes/init}}
+               :release {:compiler-options {:infer-externs :auto :warnings {:infer-warning true}}}}
   :viewer     {:target :browser
                :output-dir "ext/js/viewer"
                :modules {:viewer {:init-fn tosafot.viewer/init}}

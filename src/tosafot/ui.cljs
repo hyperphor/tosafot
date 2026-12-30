@@ -44,13 +44,14 @@
 (defn toolbar
   "Selection toolbar: Comment, Ask…, the button prompts, and ⋯ for every enabled prompt.
   (on-action action) opens a note with that prompt; on-ask / on-comment open an empty note."
-  [{:keys [actions on-ask on-comment on-action on-edit] :as pos}]
+  [{:keys [actions on-ask on-comment on-action on-edit on-index] :as pos}]
   (let [enabled (core/actions-at actions "toolbar" "menu")
         menu (h [:div {:class "menu" :style "display:none"}
                  (for [a enabled]
                    (item "action" (:label a) (:prompt a) #(on-action a)))
                  (when (seq enabled) [:hr])
-                 (item "dim edit" "Edit prompts…" "Open Tosafot settings" on-edit)])
+                 (item "dim edit" "Edit prompts…" "Open Tosafot settings" on-edit)
+                 (item "dim index" "All my notes…" "See every Tosafot note, on every page" on-index)])
         more (h (item "more" "⋯" "More" (fn [])))
         el (h [:div {:class "sd toolbar"}
                [:span {:class "ic"} (home-link (logo 18))]
