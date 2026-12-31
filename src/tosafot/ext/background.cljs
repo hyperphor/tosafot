@@ -47,6 +47,10 @@
   (case type
     "ann/list"   (.then (tm/find "annotation" {:attrs {:annotation/url url}})
                         #(->js (mapv :obj %)))
+    ;; Every note, with tunamelt's last-change time as :annotation/updated (ms).
+    "ann/list-all" (.then (tm/find "annotation")
+                          #(->js (mapv (fn [e] (assoc (:obj e) :annotation/updated (get-in e [:meta :updated])))
+                                       %)))
     "ann/put"    (.then (tm/put (core/annotation-uri (:annotation/id annotation)) annotation)
                         (constantly true))
     "ann/delete" (tm/delete (core/annotation-uri id))
@@ -69,6 +73,7 @@
           true)
       (case (:type m)
         "open-options"  (do (.openOptionsPage js/chrome.runtime) false)
+        "open-index"    (do (.create js/chrome.tabs #js {:url (js/chrome.runtime.getURL "notes.html")}) false)
         ;; The exported-page viewer, read here so pages can't probe for the extension's files.
         "viewer-source" (do (-> (js/fetch (js/chrome.runtime.getURL "js/viewer/viewer.js"))
                                 (.then #(.text %))

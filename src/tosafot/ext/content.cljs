@@ -470,7 +470,9 @@
                               :on-ask #(open-empty-note! snap :ask)
                               :on-comment #(open-empty-note! snap :comment)
                               :on-action #(open-empty-note! snap :ask %)
-                              :on-edit #(do (close-toolbar!) (open-options!))))]
+                              :on-edit #(do (close-toolbar!) (open-options!))
+                              :on-index #(do (close-toolbar!)
+                                             (js/chrome.runtime.sendMessage #js {:type "open-index"}))))]
     (.append (root) el)
     (base/clamp-x! el)
     (swap! state assoc :bubble el)))
