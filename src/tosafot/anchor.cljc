@@ -44,3 +44,12 @@
         (when-let [hits (seq (occurrences text exact))]
           (let [best (first (sort-by (juxt (comp - context-score) #(abs (- % (or start %)))) hits))]
             [best (+ best n)]))))))
+
+(defn context-ok?
+  "Whether the text around [start end] matches the selector's prefix or suffix, up to 8 chars."
+  [text {{:keys [prefix suffix]} :quote} [start end]]
+  (let [need #(min 8 (count %))
+        before (subs text (max 0 (- start context-len)) start)
+        after (subs text end (min (count text) (+ end context-len)))]
+    (or (>= (common-suffix-len (or prefix "") before) (need (or prefix "")))
+        (>= (common-prefix-len (or suffix "") after) (need (or suffix ""))))))

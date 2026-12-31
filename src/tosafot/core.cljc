@@ -66,6 +66,20 @@
 
 (def ^:private context-chars 2000)
 
+(defn page-url
+  "`s` trimmed and without its fragment if it's an http(s) or file URL, else nil."
+  [s]
+  (let [s (str/trim (str s))]
+    (when (re-matches #"(?i)(https?://[^\s/]+|file://)\S*" s)
+      (normalize-url s))))
+
+(defn quote-in?
+  "Whether the note's quote occurs in `text`, ignoring differences in whitespace."
+  [ann text]
+  (let [squash #(str/replace (str %) #"\s+" " ")
+        q (str/trim (squash (get-in ann [:annotation/target :quote :exact])))]
+    (and (seq q) (str/includes? (squash text) q))))
+
 (defn new-annotation
   "Build an ephemeral annotation. `target` is {:quote {:exact :prefix :suffix} :pos {:start :end}}."
   [{:keys [url title target kind] :or {kind :ask}}]

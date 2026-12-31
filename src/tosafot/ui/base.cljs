@@ -52,7 +52,21 @@ a.home:hover .title { text-decoration: underline; }
               max-height: 40vh; overflow-y: auto; }
 .orphans li { padding: 5px 10px; cursor: pointer; }
 .orphans li:hover { background: #f3f0ff; }
+.orphans .badge .label { margin-right: auto; }
+.orphans .badge .caret { color: #888; }
+.orphans .badge:hover .label { text-decoration: underline; }
+.orphans .badge button.dismiss { border: none; background: none; padding: 0 4px; font-size: 14px; color: #888; }
 .orphans .first { color: #888; font-size: 12px; }
+.orphans .row-actions, .orphans .suggest { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.orphans .row-actions button, .orphans .suggest button { font-size: 11px; padding: 1px 6px; }
+.orphans .suggest button { background: #ece6ff; border-color: #b9a8f0; }
+.orphans .status { margin-top: 3px; }
+.orphans .move-form { margin-top: 4px; cursor: default; }
+.orphans .move-form .row { display: flex; gap: 4px; }
+.orphans .move-form input { flex: 1; min-width: 0; font: inherit; font-size: 12px; padding: 2px 5px;
+                            border: 1px solid #ccc; border-radius: 5px; background: #fff; color: inherit; }
+.orphans .move-form .err { color: #c0392b; font-size: 11px; }
+.orphans .move-form .err:empty { display: none; }
 .note-body { padding: 7px 10px; overflow-y: auto; flex: 1; min-height: 0; }
 /* Compact: just the comments, until hovered or focused. */
 .note.compact:not(:hover):not(:focus-within) { width: min(220px, var(--w, 360px)); box-shadow: 0 1px 5px rgba(0,0,0,.12); }
@@ -115,6 +129,8 @@ a.home:hover .title { text-decoration: underline; }
   button.primary { background: #3b3360; border-color: #6c5cb5; }
   .note-head, .composer, .orphans ul { border-color: #3a3a3e; }
   .orphans li:hover { background: #34343a; }
+  .orphans .suggest button { background: #3b3360; border-color: #6c5cb5; }
+  .orphans .move-form input { background: #2c2c30; border-color: #555; }
   .turn.comment .text { background: #3a3424; }
   .note-head .title { color: #b3a8f5; }
   .text pre { background: #2c2c30; }

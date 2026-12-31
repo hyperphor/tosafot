@@ -45,8 +45,11 @@
   "Promise of the reply to an annotation storage message, or nil if `msg` isn't one."
   [{:keys [type url annotation annotations id title]}]
   (case type
-    "ann/list"   (.then (tm/find "annotation" {:attrs {:annotation/url url}})
-                        #(->js (mapv :obj %)))
+    ;; Notes made on this page, and notes made elsewhere in the post this page is.
+    "ann/list"   (.then (js/Promise.all #js [(tm/find "annotation" {:attrs {:annotation/url url}})
+                                             (tm/find "annotation" {:attrs {:annotation/permalink url}})])
+                        (fn [[mine elsewhere]]
+                          (->js (vec (vals (into {} (map (juxt :uri :obj)) (concat elsewhere mine)))))))
     ;; Every note, with tunamelt's last-change time as :annotation/updated (ms).
     "ann/list-all" (.then (tm/find "annotation")
                           #(->js (mapv (fn [e] (assoc (:obj e) :annotation/updated (get-in e [:meta :updated])))
