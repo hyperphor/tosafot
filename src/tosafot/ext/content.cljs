@@ -102,18 +102,90 @@
 
 ;;; Orphans: saved notes whose text wasn't found on the page
 
-(declare open-note! reopen!)
+(declare open-note! reopen! delete! move! find-page!)
 
-(defn- render-orphans! []
-  (remove-key! :orphans-el)
-  (let [orphans (->> (vals (:notes @state))
-                     (filter #(and (nil? (:range %)) (get-in % [:annotation :annotation/saved?])))
-                     (map :annotation)
-                     (sort-by :annotation/created))]
-    (when (seq orphans)
-      (let [el (ui/orphan-panel orphans #(reopen! %))]
-        (.append (root) el)
-        (swap! state assoc :orphans-el el)))))
+(defn- here [] (core/normalize-url js/location.href))
+
+(defn- orphan-items []
+  (->> (vals (:notes @state))
+       (filter #(and (nil? (:range %)) (get-in % [:annotation :annotation/saved?])))
+       (sort-by #(some-> (get-in % [:annotation :annotation/created]) inst-ms))
+       (mapv (fn [{:keys [annotation suggestions status]}]
+               {:annotation  annotation
+                :status      status
+                ;; The post the note was made in, then pages found by Find its page.
+                :suggestions (distinct (concat (when-let [p (:annotation/permalink annotation)]
+                                                 [{:url p}])
+                                               suggestions))}))))
+
+(defn- render-orphans!
+  "Show the orphan panel; rebuilt only when what it shows changes, keeping it open if it was."
+  []
+  (let [items (orphan-items)
+        k (mapv (juxt (comp :annotation/id :annotation) :suggestions :status) items)]
+    (when (not= k (:orphans-key @state))
+      (let [open? (some-> (:orphans-el @state) ui/orphans-open?)]
+        (remove-key! :orphans-el)
+        (swap! state assoc :orphans-key k)
+        (when (and (seq items) (not (:orphans-dismissed? @state)))
+          (let [el (ui/orphan-panel items {:open?      open?
+                                           :on-open    #(reopen! %)
+                                           :on-delete  #(delete! %)
+                                           :on-move    #(move! %1 %2 %3)
+                                           :on-find    #(find-page! %)
+                                           :on-dismiss #(do (swap! state assoc :orphans-dismissed? true)
+                                                            (remove-key! :orphans-el))})]
+            (.append (root) el)
+            (swap! state assoc :orphans-el el)))))))
+
+(defn- set-orphan! [id & kvs]
+  (apply swap! state update-in [:notes id] assoc kvs)
+  (render-orphans!))
+
+(defn- linked-pages
+  "Up to `n` distinct same-site pages this one links to, other than itself."
+  [n]
+  (->> (array-seq (.querySelectorAll js/document "a[href]"))
+       (map #(core/normalize-url (.-href ^js %)))
+       (filter #(str/starts-with? % (str js/location.origin "/")))
+       (remove #{(here)})
+       distinct
+       (take n)))
+
+(defn- fetch-page
+  "Promise of {:url :title :text} for `url`, or nil if it can't be read."
+  [url]
+  (-> (js/fetch url #js {:credentials "omit"})
+      (.then #(if (.-ok %) (.text %) ""))
+      (.then (fn [html]
+               (let [doc (.parseFromString (js/DOMParser.) html "text/html")]
+                 (doseq [^js el (array-seq (.querySelectorAll doc "script,style,noscript,template"))]
+                   (.remove el))
+                 {:url url :title (.-title doc) :text (some-> (.-body doc) .-textContent)})))
+      (.catch (constantly nil))))
+
+(defn- find-page!
+  "Look for orphan `id`'s quote on the pages this one links to, a few at a time; offer matches."
+  [id]
+  (let [ann (:annotation (note id))
+        urls (linked-pages 40)]
+    (set-orphan! id :status (str "Looking at " (count urls) " linked pages…"))
+    (-> (reduce (fn [p batch]
+                  (.then p (fn [found]
+                             (if (seq found)
+                               found
+                               (.then (js/Promise.all (clj->js (map fetch-page batch)))
+                                      (fn [pages]
+                                        (vec (for [pg (array-seq pages)
+                                                   :when (and pg (core/quote-in? ann (:text pg)))]
+                                               (select-keys pg [:url :title])))))))))
+                (js/Promise.resolve [])
+                (partition-all 6 urls))
+        (.then (fn [found]
+                 (when (note id)
+                   (set-orphan! id :suggestions found
+                                :status (when (empty? found)
+                                          (str "Its text isn't on any of the " (count urls) " pages linked from here.")))))))))
 
 ;;; Notes
 
@@ -227,6 +299,14 @@
                                      (page-file/page-html data viewer-js)))))
       (.catch #(js/console.error "Tosafot: exporting the page failed" %))))
 
+(defn- copy-all!
+  "Copy every saved note on this page to the clipboard as Markdown."
+  []
+  (js/navigator.clipboard.writeText
+   (core/page->markdown (keep #(when (get-in % [:annotation :annotation/saved?]) (:annotation %))
+                              (vals (:notes @state)))
+                        {:title js/document.title :url (core/normalize-url js/location.href)})))
+
 (defn- comment! [id text]
   (add-turn! id (core/message {:type :human} text :kind :comment))
   (persist! id))
@@ -309,6 +389,29 @@
     (-> (send! {:type "ann/delete" :id (str (:annotation/id annotation))})
         (.catch #(js/console.error "Tosafot: deleting note failed" %)))))
 
+(defn- relocated
+  "`ann` moved to the page at `url`, titled `title` (nil: unknown)."
+  [ann url title]
+  (cond-> (-> ann (assoc :annotation/url url) (dissoc :annotation/permalink))
+    (seq title)       (assoc :annotation/title title)
+    (not (seq title)) (dissoc :annotation/title)))
+
+(defn- move!
+  "Move note `id` to the page at `url`. Returns an error message if `url` isn't a page URL."
+  [id url & [title]]
+  (if-let [url (core/page-url url)]
+    (let [{:keys [el range]} (note id)]
+      (stop! id)
+      (some-> el .remove)
+      (page/unhighlight! range)
+      ;; Shown on its new page even if it was closed here.
+      (update-ann! id #(dissoc (relocated % url title) :annotation/hidden?))
+      (persist! id)
+      (swap! state update :notes dissoc id)
+      (render-orphans!)
+      nil)
+    "Enter a full address, starting with https://"))
+
 (defn- moved!
   "Remember where note `id` was dragged to, relative to its text."
   [id {:keys [x y]}]
@@ -364,6 +467,7 @@
                                    :on-export-page export-page!
                                    :on-copy #(js/navigator.clipboard.writeText
                                               (core/thread->markdown (:annotation (note id))))
+                                   :on-copy-all copy-all!
                                    :on-share #(js/window.open
                                                (core/share-url % (core/share-text (:annotation (note id)) %))
                                                "_blank" "noopener")))]
@@ -383,8 +487,10 @@
   "Register and open a note for selection `snap`; return its id."
   [snap kind & [prefill]]
   (close-toolbar!)
-  (let [ann (core/new-annotation {:url js/location.href :title js/document.title
-                                  :target (:target snap) :kind kind})
+  (let [permalink (page/permalink (:range snap))
+        ann (cond-> (core/new-annotation {:url js/location.href :title js/document.title
+                                          :target (:target snap) :kind kind})
+              permalink (assoc :annotation/permalink permalink))
         id (str (:annotation/id ann))]
     (swap! state assoc-in [:notes id] {:annotation ann :range (:range snap)})
     (open-note! id kind prefill)
@@ -405,10 +511,22 @@
 
 ;;; Saved notes on load
 
+(defn- adopt!
+  "Move here the notes made elsewhere in this post whose text, with its context, is on the page."
+  [text]
+  (doseq [[id ann] (:elsewhere @state)
+          :let [target (:annotation/target ann)
+                hit (anchor/locate text target)]
+          :when (and hit (anchor/context-ok? text target hit))]
+    (swap! state update :elsewhere dissoc id)
+    (swap! state assoc-in [:notes id] {:annotation (relocated ann (:page-url @state) js/document.title)})
+    (persist! id)))
+
 (defn- anchor-saved!
   "Try to place saved notes that have no range yet. Returns the number still unplaced."
   []
   (let [idx (page/text-index)
+        _ (adopt! (:text idx))
         placed (for [[id {:keys [range annotation]}] (:notes @state)
                      :when (and (nil? range) (:annotation/saved? annotation))
                      :let [[s e] (anchor/locate (:text idx) (:annotation/target annotation))]
@@ -423,8 +541,9 @@
               (base/set-compact! (:el (note id)) true)))
         (page/highlight! range (not (:el (note id))))))
     (render-orphans!)
-    (count (filter #(and (nil? (:range %)) (get-in % [:annotation :annotation/saved?]))
-                   (vals (:notes @state))))))
+    (+ (count (:elsewhere @state))
+       (count (filter #(and (nil? (:range %)) (get-in % [:annotation :annotation/saved?]))
+                      (vals (:notes @state)))))))
 
 (defn- watch-for-orphans!
   "Pages that render late leave notes unplaced; retry on DOM changes for a while."
@@ -442,15 +561,22 @@
     (.observe @obs js/document.body #js {:childList true :subtree true :characterData true})
     (js/setTimeout #(some-> @obs .disconnect) (- deadline (js/Date.now)))))
 
-(defn- load-saved! []
-  (-> (send! {:type "ann/list" :url (core/normalize-url js/location.href)})
-      (.then (fn [anns]
-               (doseq [a (js->clj anns :keywordize-keys true)
-                       :let [ann (core/revive a)]]
-                 (swap! state assoc-in [:notes (str (:annotation/id ann))] {:annotation ann}))
-               (when (pos? (anchor-saved!))
-                 (watch-for-orphans!))))
-      (.catch #(js/console.error "Tosafot: loading saved notes failed" %))))
+(defn- load-saved!
+  "Load this page's notes, and in :elsewhere the notes whose permalink is this page."
+  []
+  (let [url (core/normalize-url js/location.href)]
+    (swap! state assoc :page-url url)
+    (-> (send! {:type "ann/list" :url url})
+        (.then (fn [anns]
+                 (doseq [a (js->clj anns :keywordize-keys true)
+                         :let [ann (core/revive a)
+                               id (str (:annotation/id ann))]]
+                   (if (= url (:annotation/url ann))
+                     (swap! state assoc-in [:notes id] {:annotation ann})
+                     (swap! state assoc-in [:elsewhere id] ann)))
+                 (when (pos? (anchor-saved!))
+                   (watch-for-orphans!))))
+        (.catch #(js/console.error "Tosafot: loading saved notes failed" %)))))
 
 ;;; Toolbar
 
@@ -461,7 +587,9 @@
                               :on-ask #(open-empty-note! snap :ask)
                               :on-comment #(open-empty-note! snap :comment)
                               :on-action #(open-empty-note! snap :ask %)
-                              :on-edit #(do (close-toolbar!) (open-options!))))]
+                              :on-edit #(do (close-toolbar!) (open-options!))
+                              :on-index #(do (close-toolbar!)
+                                             (js/chrome.runtime.sendMessage #js {:type "open-index"}))))]
     (.append (root) el)
     (base/clamp-x! el)
     (swap! state assoc :bubble el)))

@@ -18,7 +18,7 @@
 .toolbar .item:hover, .toolbar .item.open { background: #f0ecff; }
 .toolbar .more { color: #777; padding: 5px 7px; }
 .toolbar .sep { width: 1px; align-self: stretch; background: #e4e4ea; margin: 3px 2px; }
-.menu { position: absolute; top: calc(100% + 4px); right: 0; min-width: 150px; padding: 4px;
+.menu { position: absolute; z-index: 2; top: calc(100% + 4px); right: 0; min-width: 150px; padding: 4px;
         background: inherit; border: 1px solid #d8d8de; border-radius: 8px;
         box-shadow: 0 4px 18px rgba(0,0,0,.14); font-weight: normal; }
 .menu .item { display: block; padding: 7px 9px; }
@@ -52,7 +52,21 @@ a.home:hover .title { text-decoration: underline; }
               max-height: 40vh; overflow-y: auto; }
 .orphans li { padding: 5px 10px; cursor: pointer; }
 .orphans li:hover { background: #f3f0ff; }
+.orphans .badge .label { margin-right: auto; }
+.orphans .badge .caret { color: #888; }
+.orphans .badge:hover .label { text-decoration: underline; }
+.orphans .badge button.dismiss { border: none; background: none; padding: 0 4px; font-size: 14px; color: #888; }
 .orphans .first { color: #888; font-size: 12px; }
+.orphans .row-actions, .orphans .suggest { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.orphans .row-actions button, .orphans .suggest button { font-size: 11px; padding: 1px 6px; }
+.orphans .suggest button { background: #ece6ff; border-color: #b9a8f0; }
+.orphans .status { margin-top: 3px; }
+.orphans .move-form { margin-top: 4px; cursor: default; }
+.orphans .move-form .row { display: flex; gap: 4px; }
+.orphans .move-form input { flex: 1; min-width: 0; font: inherit; font-size: 12px; padding: 2px 5px;
+                            border: 1px solid #ccc; border-radius: 5px; background: #fff; color: inherit; }
+.orphans .move-form .err { color: #c0392b; font-size: 11px; }
+.orphans .move-form .err:empty { display: none; }
 .note-body { padding: 7px 10px; overflow-y: auto; flex: 1; min-height: 0; }
 /* Compact: just the comments, until hovered or focused. */
 .note.compact:not(:hover):not(:focus-within) { width: min(220px, var(--w, 360px)); box-shadow: 0 1px 5px rgba(0,0,0,.12); }
@@ -90,7 +104,7 @@ a.home:hover .title { text-decoration: underline; }
 .turn:hover .copy-turn { opacity: 1; }
 .composer textarea { min-height: 2.4em; }
 .share { position: relative; }
-.share .menu { min-width: 170px; background: #fff; color: #1d1d1f; cursor: default; }
+.share .menu { min-width: 170px; white-space: nowrap; background: #fff; color: #1d1d1f; cursor: default; }
 .menu button.item { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left;
                     border: none; background: none;
                     border-radius: 5px; font-size: 13px; }
@@ -115,6 +129,8 @@ a.home:hover .title { text-decoration: underline; }
   button.primary { background: #3b3360; border-color: #6c5cb5; }
   .note-head, .composer, .orphans ul { border-color: #3a3a3e; }
   .orphans li:hover { background: #34343a; }
+  .orphans .suggest button { background: #3b3360; border-color: #6c5cb5; }
+  .orphans .move-form input { background: #2c2c30; border-color: #555; }
   .turn.comment .text { background: #3a3424; }
   .note-head .title { color: #b3a8f5; }
   .text pre { background: #2c2c30; }

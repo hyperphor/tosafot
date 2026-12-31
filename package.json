@@ -1,10 +1,10 @@
 {
   "name": "tosafot",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Select text on any page and ask an LLM about it.",
   "scripts": {
-    "build": "shadow-cljs release content background options",
+    "build": "shadow-cljs release content background options notes viewer",
     "test": "shadow-cljs compile test",
     "e2e": "node dev/e2e.mjs"
   },

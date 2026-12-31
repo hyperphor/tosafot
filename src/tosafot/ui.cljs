@@ -44,13 +44,14 @@
 (defn toolbar
   "Selection toolbar: Comment, Ask…, the button prompts, and ⋯ for every enabled prompt.
   (on-action action) opens a note with that prompt; on-ask / on-comment open an empty note."
-  [{:keys [actions on-ask on-comment on-action on-edit] :as pos}]
+  [{:keys [actions on-ask on-comment on-action on-edit on-index] :as pos}]
   (let [enabled (core/actions-at actions "toolbar" "menu")
         menu (h [:div {:class "menu" :style "display:none"}
                  (for [a enabled]
                    (item "action" (:label a) (:prompt a) #(on-action a)))
                  (when (seq enabled) [:hr])
-                 (item "dim edit" "Edit prompts…" "Open Tosafot settings" on-edit)])
+                 (item "dim edit" "Edit prompts…" "Open Tosafot settings" on-edit)
+                 (item "dim index" "All my notes…" "See every Tosafot note, on every page" on-index)])
         more (h (item "more" "⋯" "More" (fn [])))
         el (h [:div {:class "sd toolbar"}
                [:span {:class "ic"} (home-link (logo 18))]
@@ -92,34 +93,29 @@
     svg))
 
 (defn- share-menu
-  "Share button with a menu: Copy Markdown, the notebook exports (if `on-export`, named
-  `export-label`; `on-export-pkg-page` puts all the page's notes on a notebook page),
-  Export page (`on-export-page`), then (on-share service) for each share-services key."
-  [on-copy on-share on-export export-label on-export-pkg-page on-export-page]
+  "Share button and menu: copy this note or all of the page's notes as Markdown, the notebook
+  exports (when `on-export`), Export page with notes, then a Post item per share service."
+  [{:keys [on-copy on-copy-all on-share on-export export-label on-export-pkg-page on-export-page]}]
   (let [menu (h [:div {:class "menu" :style "display:none"}])
         show! #(set! (.. menu -style -display) (if % "" "none"))
-        pick (fn [f] (fn [] (show! false) (f)))]
-    (.append menu
-             (h [:button {:class "item" :title "Copy thread as Markdown" :on-click (pick on-copy)}
-                 (icon :copy) "Copy Markdown"]))
+        pick (fn [f] (fn [] (show! false) (f)))
+        item (fn [cls icon-k label title f]
+               (.append menu (h [:button {:class (str "item " cls) :title title :on-click (pick f)}
+                                 (icon icon-k) label])))]
+    (item "copy" :copy "Copy Markdown" "Copy this note as Markdown" on-copy)
+    (item "copy-all" :copy "Copy Markdown, all notes" "Copy every note on this page as Markdown" on-copy-all)
     (when on-export
-      (.append menu (h [:button {:class "item export" :title "Add this note to your notebook's latest note"
-                                 :on-click (pick on-export)}
-                        (icon :notebook) export-label]))
+      (.append menu (h [:hr]))
+      (item "export" :notebook export-label "Add this note to your notebook's latest note" on-export)
       (when on-export-pkg-page
-        (.append menu (h [:button {:class "item export-pkg-page"
-                                   :title "Put every note on this web page on its own notebook page"
-                                   :on-click (pick on-export-pkg-page)}
-                          (icon :notebook) "All notes on this page"]))))
-    (.append menu (h [:button {:class "item export-page"
-                               :title "Save this page and its notes as an HTML file anyone can open"
-                               :on-click (pick on-export-page)}
-                      (icon :page) "Export page with notes"]))
+        (item "export-pkg-page" :notebook "All notes to a Logseq page"
+              "Put every note on this web page on a Logseq page of its own" on-export-pkg-page)))
+    (.append menu (h [:hr]))
+    (item "export-page" :page "Export page with notes"
+          "Save this page and its notes as an HTML file anyone can open" on-export-page)
     (.append menu (h [:hr]))
     (doseq [[k {:keys [label]}] core/share-services]
-      (.append menu (h [:button {:class "item" :title (str "Open a " label " post with this note")
-                                 :on-click (pick #(on-share k))}
-                        (icon k) (str "Post to " label "…")])))
+      (item "post" k (str "Post to " label "…") (str "Open a " label " post with this note") #(on-share k)))
     (h [:span {:class "share"}
         [:button {:class "share-btn" :title "Copy or post this note"
                   :on-click #(show! (= "none" (.. menu -style -display)))}
@@ -173,7 +169,7 @@
 (defn sidenote
   "Ephemeral note holding a thread, with a composer for follow-ups and comments.
   Submitting clears the composer; asking is refused (text kept) while an answer streams."
-  [{:keys [quote on-close on-copy on-share on-export export-label on-export-pkg-page on-export-page on-ask on-comment on-stop on-delete
+  [{:keys [quote on-close on-ask on-comment on-stop on-delete
            actions on-save-prompt on-edit on-edit-comment on-move mode prefill width] :as pos}]
   (let [comment-first (atom (= mode :comment))
         pending (atom prefill)   ; the prompt last picked, for its instructions
@@ -192,7 +188,7 @@
         el (h [:div {:class "sd note"}
                [:div {:class "note-head"}
                 (home-link (logo 14) [:span {:class "title"} "Tosafot"])
-                (share-menu on-copy on-share on-export export-label on-export-pkg-page on-export-page)
+                (share-menu pos)
                 [:button {:class "delete" :title "Delete this note" :on-click on-delete
                           :style "display:none"} "Delete"]
                 [:button {:class "close" :title "Close" :on-click on-close} "×"]]
@@ -353,20 +349,76 @@
     (when-let [s (status-text (:msg/status m))]
       (set-turn-status! note (str (:msg/id m)) s :error? (= :error (:msg/status m))))))
 
+(defn- row-button
+  "A button in an orphan row that doesn't also open the note."
+  [cls label title f]
+  [:button {:class cls :title title :on-click (fn [^js e] (.stopPropagation e) (f e))} label])
+
+(defn- move-form
+  "URL box for moving a note; (on-move url) gets the text, and returns an error message or nil."
+  [on-move]
+  (let [input (h [:input {:type "url" :placeholder "https://… page the note belongs on"}])
+        err (h [:div {:class "err"}])
+        go! #(when-let [msg (on-move (.-value input))] (set! (.-textContent err) msg))
+        form (h [:div {:class "move-form" :style "display:none" :on-click #(.stopPropagation %)}
+                 [:div {:class "row"} input (row-button "go" "Move" "Move the note to this page" go!)]
+                 err])]
+    (.addEventListener input "keydown" (fn [^js e] (when (= "Enter" (.-key e)) (.preventDefault e) (go!))))
+    (isolate-keys! form)
+    form))
+
+(defn- orphan-row
+  "A note in the orphan panel. `suggestions` are [{:url :title}] pages it may belong on."
+  [{:keys [annotation suggestions status]} {:keys [on-open on-delete on-move on-find]}]
+  (let [{:annotation/keys [id target thread]} annotation
+        id (str id)
+        form (move-form #(on-move id %))
+        armed (atom false)]
+    (h [:li {:on-click #(on-open id)}
+        [:div {:class "quote"} (short-quote (get-in target [:quote :exact] "") 100)]
+        [:div {:class "first"} (short-quote (or (some :msg/text (filter core/usable? thread)) "") 80)]
+        (for [{:keys [url title]} suggestions]
+          [:div {:class "suggest"}
+           (row-button "move-to" (str "Move to " (short-quote (or (not-empty title) url) 50)) url
+                       #(on-move id url title))])
+        [:div {:class "row-actions"}
+         (row-button "open" "Open" "Show this note" #(on-open id))
+         (row-button "move" "Move…" "Move this note to the page it belongs on"
+                     (fn [_]
+                       (set! (.. form -style -display) "")
+                       (some-> (qs form "input") .focus)))
+         (when on-find
+           (row-button "find" "Find its page" "Look for this note's text on pages this one links to"
+                       #(on-find id)))
+         (row-button "delete" "Delete" "Delete this note"
+                     (fn [^js e]
+                       (if @armed
+                         (on-delete id)
+                         (do (reset! armed true)
+                             (set! (.. e -currentTarget -textContent) "Really delete?")))))]
+        (when status [:div {:class "status"} status])
+        form])))
+
 (defn orphan-panel
-  "Corner badge listing notes that couldn't be placed on the page; (on-open id) opens one."
-  [orphans on-open]
-  (let [list-el (h [:ul {:style "display:none"}
-                    (for [{:annotation/keys [id target thread]} orphans]
-                      [:li {:on-click #(on-open (str id))}
-                       [:div {:class "quote"} (short-quote (get-in target [:quote :exact] "") 100)]
-                       [:div {:class "first"} (short-quote (or (:msg/text (first thread)) "") 80)]])])
-        n (count orphans)]
+  "Corner panel listing saved notes whose text isn't on the page. `items` are maps for orphan-row;
+  handlers get the note's id. `open?` starts the list shown."
+  [items {:keys [open? on-dismiss] :as handlers}]
+  (let [list-el (h [:ul {:style (when-not open? "display:none")}
+                    (for [item items] (orphan-row item handlers))])
+        n (count items)]
     (h [:div {:class "sd orphans"}
         [:div {:class "badge"
-               :title "The text these notes were attached to wasn't found on this page"
+               :title "These notes' text wasn't found on this page. Click to see them."
                :on-click #(set! (.. list-el -style -display)
                                 (if (= "none" (.. list-el -style -display)) "" "none"))}
          (logo 16)
-         (str n " Tosafot note" (when (> n 1) "s") " couldn't be placed")]
+         [:span {:class "label"} (str n " note" (when (> n 1) "s") " not found on this page")]
+         [:span {:class "caret"} "▾"]
+         [:button {:class "dismiss" :title "Hide until the page is reloaded"
+                   :on-click (fn [^js e] (.stopPropagation e) (on-dismiss))} "×"]]
         list-el])))
+
+(defn orphans-open?
+  "Whether an orphan panel's list is showing."
+  [^js panel]
+  (some-> (qs panel "ul") .-style .-display (not= "none")))

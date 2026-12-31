@@ -196,6 +196,7 @@
 (defn- view [{:keys [providers system-prompt show-bubble? open-notes? actions author-name] :as s}]
   (let [active (:id (config/active-provider s))]
     [:div
+     [:p [:a {:href "notes.html" :class "notes-link"} "See all your notes →"]]
      (for [p providers] (provider-card p (= active (:id p))))
      [:div {:class "actions"}
       (for [[k {:keys [label]}] config/api-styles]
